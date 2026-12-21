@@ -57,6 +57,7 @@ test("generated deals respect weekend scope, route bands and ten-answer updates"
     const question=round.cards[0];
     counts[question.factor]=(counts[question.factor]||0)+1;
     for(const trip of [question.a,question.b].filter(Boolean)){
+      assert.ok(["LGW","LHR"].includes(trip.airport));
       const facts=weekendDecision(trip,profile.weights);
       assert.ok(facts.eligible,JSON.stringify([trip.destination, facts.flags,trip]));
       assert.equal(facts.missing.length,0);
@@ -169,4 +170,38 @@ test("Gatwick and Heathrow have the same fixed £28 advantage over all other Lon
   }
   const at=airport=>weekendDecision({...holiday,airport},profile.weights);
   assert.equal(at("LGW").estimated_max_return_gbp-at("STN").estimated_max_return_gbp,28);
+});
+
+test("training holds Heathrow or Gatwick fixed, including skips and older histories",()=>{
+  const first=deck([]).cards[0];
+  const old={...first,batchVersion:11,a:{...first.a,airport:"LTN"},b:{...first.b,airport:"LTN"}};
+  const previous=[{question:old,choice:"a"},{question:first,choice:"skip"}];
+  const allowed=["LGW","LHR"];
+  for(const [mode,excluded] of [["mixed",[]],["airport",["LGW"]],["holiday",["LHR"]],["mixed",allowed]]){
+    const round=deck(previous,mode,"",excluded);
+    assert.equal(round.cards.length,9);
+    for(const q of round.cards){
+      assert.notEqual(q.factor,"airport");
+      assert.ok(allowed.includes(q.a.airport));
+      if(excluded.length===1)assert.notEqual(q.a.airport,excluded[0]);
+      if(q.b)assert.equal(q.a.airport,q.b.airport);
+    }
+  }
+  assert.equal(snapshot(previous).choices,1);
+});
+
+test("same ten offers, different answers change the next questions and booking threshold",()=>{
+  const cards=deck([]).cards;
+  const rejects=cards.map(question=>({question,choice:question.b?"neither":"b"}));
+  const accepts=cards.map(question=>({question,choice:"a"}));
+  const partial=deck(rejects.slice(0,9));
+  assert.deepEqual(partial.cards,[cards[9]]);
+  const cautious=deck(rejects),keen=deck(accepts);
+  assert.equal(cautious.stats.batch,1);
+  assert.ok(cautious.stats.ceiling<keen.stats.ceiling);
+  const boundary=round=>round.cards.find(q=>q.factor==="anchor").a.return_airfare_gbp;
+  assert.ok(boundary(cautious)<boundary(keen));
+  const pairs=round=>round.cards.filter(q=>q.b).map(q=>[q.a.destination_id,q.b.destination_id]);
+  assert.notDeepEqual(pairs(cautious),pairs(keen));
+  assert.deepEqual(deck(rejects).cards,cautious.cards);
 });

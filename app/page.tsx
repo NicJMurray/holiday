@@ -37,7 +37,7 @@ function prompt(q:any){
     case "leave":return ["Keep a day of leave?",base+"to fly after work and save "+days(lo.annual_leave_days-hi.annual_leave_days)+" of leave?"];
     case "length":return ["Stay another night?", "One more night in "+hi.destination+" costs "+gap+" extra in flights and uses one extra day of leave."];
     case "season":return ["When would you go?",base+"for "+hi.destination+" in "+month(hi)+" instead of "+month(lo)+"?"];
-    default:return ["Which trip would you take?",extra?"Same dates from "+airportNames[lo.airport]+". Is "+hi.destination+" worth "+gap+" more?":"Same fare and dates. Which destination wins?"];
+    default:return ["Which trip would you take?",extra?"Same dates. Would you pay "+gap+" more for "+hi.destination+" over "+lo.destination+"?":"Same fare and dates. Which destination wins?"];
   }
 }
 function localCost(level:string) {
@@ -64,7 +64,7 @@ function TripCard({trip,side,onChoose,onChoosePass,question}:{trip:any,side:"a"|
       <div className="facts">
         <div className={vary("annual_leave_days")}><BriefcaseBusiness/><span>{days(trip.annual_leave_days)} leave</span></div>
         <div className={Math.abs((peer?.usable_days??trip.usable_days)-trip.usable_days)>.15?"vary":""}><Sun/><span>{trip.usable_days.toFixed(1)} usable days</span></div>
-        <div className={vary("airport")}><MapPin/><span>{airportNames[trip.airport]}</span></div>
+        <div><MapPin/><span>{airportNames[trip.airport]}</span></div>
         <div className={f==="distance"?"vary":""}><Clock3/><span>{duration}<span className="each"> each way</span></span></div>
         <div className={vary("outbound_departure")}><PlaneTakeoff/><span>Out <b>{trip.outbound_departure}</b></span></div>
         <div className={vary("return_arrival")}><PlaneLanding/><span>Back <b>{trip.return_arrival}</b></span></div>
