@@ -215,5 +215,7 @@ select{appearance:none;padding-right:32px;background: white url("data:image/svg+
 @media(max-width:380px){.account-dialog{padding:19px}.account-trigger span{max-width:66px}.account-trigger{padding:6px 9px}}
 
 .date .season-highlight { color: #08695e; }
+.trip-date-range { display: block; }
+.trip-temperature { color: #345c55; font-weight: 600; white-space: nowrap; }
 .season-filter { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: .9rem; }
 .season-filter select { padding: 5px 8px; }

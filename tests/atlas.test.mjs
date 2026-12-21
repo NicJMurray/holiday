@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deck, fit, weekendDecision } from "../lib/desire-model.mjs";
+import { deck, DESTINATIONS, fit, weekendDecision } from "../lib/desire-model.mjs";
 import { rankTrips, snapshot } from "../lib/atlas.mjs";
+import { typicalHighC } from "../lib/typical-temperature.mjs";
 import { fareBand } from "../lib/travel-calendar.mjs";
 
 const holiday = {
@@ -246,4 +247,22 @@ test("seasonal priors allow warm winter trips, shoulder seasons and equal northe
   const question={a:winter,b:summer,kind:"season",factor:"season",batchVersion:13,scale:4};
   const fitted=fit(Array.from({length:3},()=>({question,choice:"a"}))).weights;
   assert.ok(value("Copenhagen",1,fitted)>value("Copenhagen",7,fitted));
+});
+
+
+test("typical highs cover the destination catalogue and use the travel month",()=>{
+  for(const {id} of DESTINATIONS){
+    for(let month=1;month<=12;month++){
+      assert.ok(Number.isFinite(typicalHighC(id,month)),[id,month].join(" "));
+    }
+  }
+  assert.equal(typicalHighC("unknown",6),null);
+  assert.equal(typicalHighC("madeira",13),null);
+  assert.ok(typicalHighC("madeira",1)>typicalHighC("reykjavik",1));
+  const dates=[["2027-03-05","2027-03-08"],["2027-05-07","2027-05-10"]];
+  const results=rankTrips({profile,holidays:dates.map(([departure_date,return_date])=>({
+    ...holiday,departure_date,return_date,annual_leave_days:2,usable_days:3
+  }))}).results;
+  assert.ok(results[0].typical_high_c<results[1].typical_high_c);
+  assert.equal(results[0].score_out_of_10,results[1].score_out_of_10);
 });

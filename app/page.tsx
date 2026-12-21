@@ -5,6 +5,7 @@ import {Account,useTraining} from "./Account";
 import { Postcard } from "./Postcard";
 import {ChartNoAxesColumn,CalendarDays,Sun,BriefcaseBusiness,PlaneTakeoff,PlaneLanding,MapPin,Clock3,X,Undo2,SkipForward,Equal,CircleHelp,Layers,TicketsPlane,Bot} from "lucide-react";
 import { SEASONS,deck, fit, learnedProfile, SHORT_DESTINATIONS, LONDON_AIRPORTS } from "@/lib/desire-model.mjs";
+import { typicalHighC } from "@/lib/typical-temperature.mjs";
 import { agentPrompt, MAX_TRIPS, rankTrips, SCORE_URL, snapshot } from "@/lib/atlas.mjs";
 
 
@@ -24,6 +25,10 @@ const tabs:[Tab,string][] = [["train","Train"],["score","Score trips"],["prefere
 const navIcons={train:Layers,score:TicketsPlane,preferences:ChartNoAxesColumn,agent:Bot};
 const days=(n:number)=>n+" "+(n===1?"day":"days");
 const seasonLabel=(season:string)=>season.charAt(0).toUpperCase()+season.slice(1);
+function Temperature({high}:{high:number|null}){
+  if(high===null||!Number.isFinite(high))return null;
+  return <span className="trip-temperature" title="Historical average daily high for the departure month"> · {high}°C avg high</span>;
+}
 function prompt(q:any){
   if(!q)return ["Which trip would you take?","Preparing the next comparison…"];
   if(!q.b)return ["Would you book this trip?", "Imagine these flights were available today. Would you take the deal?"];
@@ -52,6 +57,7 @@ function Brand() {
 function TripCard({trip,side,onChoose,onChoosePass,question}:{trip:any,side:"a"|"b",onChoose:()=>void,onChoosePass:()=>void,question:any}) {
   const peer=question[side==="a"?"b":"a"],f=question.factor;
   const seasonTest=f==="season"||f==="shoulder";
+  const high=typicalHighC(trip.destination_id,trip.month);
   const title=seasonTest?seasonLabel(trip.season):
     f==="early"?trip.outbound_departure:f==="late"?trip.return_arrival:f==="leave"?days(trip.annual_leave_days)+" off":f==="length"?trip.nights+" nights":trip.destination;
   const minutes=Math.round(trip.flight_duration_hours*60);
@@ -66,7 +72,10 @@ function TripCard({trip,side,onChoose,onChoosePass,question}:{trip:any,side:"a"|
         <div className="fare"><strong>{price(trip.return_airfare_gbp)}</strong><span>return</span></div></div>
       <div className="date">
         <CalendarDays/>
-        <span><b className={seasonTest?"season-highlight":""}>{seasonLabel(trip.season)}</b> · {date(trip.departure_date)} – {date(trip.return_date)}</span>
+        <span>
+          <span className="trip-season"><b className={seasonTest?"season-highlight":""}>{seasonLabel(trip.season)}</b><Temperature high={high}/></span>
+          <span className="trip-date-range">{date(trip.departure_date)} – {date(trip.return_date)}</span>
+        </span>
       </div>
       <div className="facts">
         <div className={vary("annual_leave_days")}><BriefcaseBusiness/><span>{days(trip.annual_leave_days)} leave</span></div>
@@ -145,7 +154,7 @@ function Scorer({profile}:{profile:any}) {
           <div className="result-head"><div><h4>{trip.destination||"Trip "+(trip.index+1)}</h4><span className={"verdict "+trip.recommendation}>{outcome[trip.recommendation]}</span></div>
             {trip.eligible&&<strong>{trip.score_out_of_10.toFixed(1)}<small>/10</small></strong>}</div>
           {trip.error?<p>{trip.error}</p>:<>
-            <p>{seasonLabel(trip.season)} · {price(trip.return_airfare_gbp)} return · {trip.annual_leave_days} leave days · {trip.usable_days.toFixed(1)} usable days</p>
+            <p>{seasonLabel(trip.season)}<Temperature high={trip.typical_high_c}/> · {price(trip.return_airfare_gbp)} return · {trip.annual_leave_days} leave days · {trip.usable_days.toFixed(1)} usable days</p>
             {localCost(trip.local_cost)}
             {trip.estimated_max_return_gbp!==null&&<p className="small">Estimated break-even fare <b>{price(trip.estimated_max_return_gbp)}</b></p>}
             {trip.flags?.length>0&&<ul>{trip.flags.map((x:string)=><li key={x}>{x}</li>)}</ul>}

@@ -4,6 +4,8 @@
 
 Guests keep their choices in this browser. Optional username and password accounts sync training across devices using D1. New accounts can move existing guest choices. Signing into an existing account keeps guest data separate unless explicitly imported. Return fares are illustrative training estimates from low-end route benchmarks. Local expenses are shown as broad bands.
 
+Trip cards and scoring results show the average daily high for the departure month, rounded to the nearest °C. Climate estimates use nearby stations from [WMO Climate Normals](https://www.ncei.noaa.gov/products/wmo-climate-normals), [GHCN Daily](https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily) and [IPMA](https://www.ipma.pt/en/oclima/normais.clima/). Where nearby stations lack coverage, estimates use [ERA5-Land or ERA5 via Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api). The primary reference period is 1991–2020, with 2011–2020 estimates for some destinations. Island and regional entries use a representative town. Temperature is displayed alongside the season. The preference model still learns at the season level.
+
 ## Scoring
 
 Use the Score trips tab for an actual itinerary or a shortlist. From For your AI, export a profile containing learned weights and coverage counts. POST it with up to 20 real itineraries to `/api/score`. The endpoint is stateless. GET on the same path returns the input example.
