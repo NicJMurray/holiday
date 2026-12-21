@@ -1,0 +1,24 @@
+# Weekend Atlas
+
+[Weekend Atlas](https://holiday.njmurray.com) learns which long weekends from London a traveller would take. Choose between fictional itineraries and periodically decide whether a deal is worth booking. Every ten answers the next round is selected from the current preference model.
+
+Choices are saved in this browser. The public site has no account system or database. Return fares are illustrative training estimates from low-end route benchmarks. Local expenses are shown as broad bands.
+
+## Scoring
+
+Use the Score trips tab for an actual itinerary or a shortlist. From For your AI, export a profile containing learned weights and coverage counts. POST it with up to 20 real itineraries to `/api/score`. The endpoint is stateless. GET on the same path returns the input example.
+
+The model learns country and city preferences, seasonal effects, London airports, flight times, leave and fare. Scoring checks for a weekend day, up to three leave days, two usable days or more, up to five nights, London airport and short-haul timing. London weekday leave uses a Monday–Friday schedule and can be overridden. Recommendations such as Likely yes depend on training coverage and complete itinerary details.
+
+## Development
+
+Use Node 22.13 or newer.
+
+```sh
+npm ci
+npm run dev
+node --test tests/*.test.mjs
+npm run build
+```
+
+The live app is deployed through ChatGPT Sites. This repository holds the public product source and contains no private training records.
