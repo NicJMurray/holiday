@@ -62,7 +62,7 @@ export async function POST(request:Request){
       const username=typeof data.username==="string"?data.username.trim().toLowerCase():"";
       const password=data.password;
       if(!/^[a-z0-9_-]{3,32}$/.test(username))return error("Use 3–32 letters, numbers, underscores or hyphens.");
-      if(typeof password!=="string"||password.length<10||password.length>128)return error("Use a password with 10–128 characters.");
+      if(typeof password!=="string"||password.length<3||password.length>128)return error("Use a password with 3–128 characters.");
       const ip=request.headers.get("cf-connecting-ip");
       if((ip&&!await allowed(db,"network:"+ip,40))||!await allowed(db,"user:"+username,10))
         return error("Too many attempts. Try again in 10 minutes.",429);

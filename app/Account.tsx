@@ -242,10 +242,10 @@ export function Account({training}:{training:ReturnType<typeof useTraining>}){
           void submit(deleting?"delete":signup?"register":"login",String(data.get("username")||""),String(data.get("password")));
         }}>
           {!deleting&&<label>Username<input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required minLength={3} maxLength={32} defaultValue={reauth?username:""} readOnly={reauth} placeholder={signup?"3–32 letters, numbers, _ or -":"Your username"}/></label>}
-          <label>Password<span className="pass-field"><input name="password" type={show?"text":"password"} autoComplete={signup?"new-password":"current-password"} required minLength={10} maxLength={128} placeholder={signup?"At least 10 characters":"Your password"}/>
+          <label>Password<span className="pass-field"><input name="password" type={show?"text":"password"} autoComplete={signup?"new-password":"current-password"} required minLength={3} maxLength={128} placeholder={signup?"At least 3 characters":"Your password"}/>
             <button type="button" aria-label={show?"Hide password":"Show password"} onClick={()=>setShow(!show)}>{show?<EyeOff size={19}/>:<Eye size={19}/>}</button></span></label>
           {signup&&guestCount>0&&<label className="move"><input type="checkbox" checked={move} onChange={e=>setMove(e.target.checked)}/>Move my {guestLabel} into this account</label>}
-          {signup&&<p className="small">Save your password somewhere safe. There’s no email reset.</p>}
+          {signup&&<p className="small">Use a unique password. Longer passwords are safer. There’s no email reset.</p>}
           {!signup&&!reauth&&!deleting&&guestCount>0&&<p className="small">Your {guestLabel} will stay separate. You can add {guestCount===1?"it":"them"} from your account after signing in.</p>}
           <button type="submit" className={deleting?"solid destructive":"solid"} disabled={working}>{working?"Please wait…":deleting?"Permanently delete":title}</button>
         </form>
