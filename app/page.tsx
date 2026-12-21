@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {Account,useTraining} from "./Account";
 import { Postcard } from "./Postcard";
 import {ChartNoAxesColumn,CalendarDays,Sun,BriefcaseBusiness,PlaneTakeoff,PlaneLanding,MapPin,Clock3,X,Undo2,SkipForward,Equal,CircleHelp,Layers,TicketsPlane,Bot} from "lucide-react";
-import { SEASONS,deck, fit, learnedProfile, SHORT_DESTINATIONS, LONDON_AIRPORTS } from "@/lib/desire-model.mjs";
+import { SEASONS,deck, fit, learnedProfile, outboundPenaltyGbp, SHORT_DESTINATIONS, LONDON_AIRPORTS } from "@/lib/desire-model.mjs";
 import { typicalHighC } from "@/lib/typical-temperature.mjs";
 import { agentPrompt, MAX_TRIPS, rankTrips, SCORE_URL, snapshot } from "@/lib/atlas.mjs";
 
@@ -37,7 +37,9 @@ function prompt(q:any){
   const extra=hi.return_airfare_gbp!==lo.return_airfare_gbp;
   const base="Would you pay "+gap+" more ";
   switch(q.factor){
-    case "early":return ["How early would you fly?",base+"to fly at "+hi.outbound_departure+" instead of "+lo.outbound_departure+"?"];
+    case "city":return [hi.country+" city choice",extra?
+      base+"for "+hi.destination+" over "+lo.destination+"?":
+      "Same dates and fare. Which city would you visit?"];
     case "late":return ["When would you get back?",base+"to land at "+hi.return_arrival+" instead of "+lo.return_arrival+"?"];
     case "leave":return ["Keep a day of leave?",base+"to fly after work and save "+days(lo.annual_leave_days-hi.annual_leave_days)+" of leave?"];
     case "length":return ["Stay another night?", "One more night in "+hi.destination+" costs "+gap+" extra in flights and uses one extra day of leave."];
@@ -59,7 +61,7 @@ function TripCard({trip,side,onChoose,onChoosePass,question}:{trip:any,side:"a"|
   const seasonTest=f==="season"||f==="shoulder";
   const high=typicalHighC(trip.destination_id,trip.month);
   const title=seasonTest?seasonLabel(trip.season):
-    f==="early"?trip.outbound_departure:f==="late"?trip.return_arrival:f==="leave"?days(trip.annual_leave_days)+" off":f==="length"?trip.nights+" nights":trip.destination;
+    f==="late"?trip.return_arrival:f==="leave"?days(trip.annual_leave_days)+" off":f==="length"?trip.nights+" nights":trip.destination;
   const minutes=Math.round(trip.flight_duration_hours*60);
   const duration=Math.floor(minutes/60)+"h"+(minutes%60?" "+minutes%60+"m":"");
   const vary=(key:string)=>peer&&trip[key]!==peer[key]?"vary":"";
@@ -171,32 +173,51 @@ function Scorer({profile}:{profile:any}) {
 
 function Preferences({summary,profile,answers}:{summary:any,profile:any,answers:Answer[]}) {
   const [season,setSeason]=useState("");
+  const [rankBy,setRankBy]=useState<"country"|"city">("country");
+  const [country,setCountry]=useState("");
   const premium=(row:any)=>season?row.seasonal_gbp[season]:row.preference_gbp;
-  const rankings=summary.rankings.slice().sort((a:any,b:any)=>premium(b)-premium(a));
+  const cityMode=rankBy==="city";
+  const cityCountries=Array.from(new Set<string>(summary.cityRankings.map((row:any)=>row.country))).sort();
+  const rows=cityMode?summary.cityRankings.filter((row:any)=>!country||row.country===country):summary.rankings;
+  const rankings=rows.slice().sort((a:any,b:any)=>premium(b)-premium(a));
   const w=profile.weights;
   const value=(n:number)=>price(Math.round(n*100/w.fare));
   const checks=answers.filter(r=>r.question.kind==="anchor"&&["a","b"].includes(r.choice));
   const correct=checks.filter(r=>r.question.forecast===r.choice).length;
   const metrics=[
     ["Save a day of leave",w.leave,"leave"],
-    ["Fly at 09:00 instead of 08:00",w.early,"early"],
     ["Land at 22:00 instead of 23:00",w.late,"late"]
   ] as const;
   return <section className="work-area">
     <div className="page-intro"><div><p className="eyebrow">{summary.choices} choices · {summary.bookings} booking {summary.bookings===1?"decision":"decisions"}</p><h1>Your travel profile</h1><p>These estimates show what you might pay in extra airfare, all else equal. They’ll change as you decide.</p></div></div>
     <div className="split">
-      <div className="panel"><h3>Country rankings</h3>
+      <div className="panel"><h3>Destination rankings</h3>
+        <div className="switch" aria-label="Rank destinations by">
+          <button className={!cityMode?"active":""} aria-pressed={!cityMode} onClick={()=>setRankBy("country")}>Countries</button>
+          <button className={cityMode?"active":""} aria-pressed={cityMode} onClick={()=>setRankBy("city")}>Cities</button>
+        </div>
+        {cityMode&&<label className="season-filter">Country<select value={country} onChange={e=>setCountry(e.target.value)}>
+          <option value="">All countries</option>
+          {cityCountries.map(name=><option key={name}>{name}</option>)}
+        </select></label>}
         <label className="season-filter">Rank by season<select value={season} onChange={e=>setSeason(e.target.value)}>
           <option value="">All seasons</option>
           {SEASONS.map(s=><option key={s} value={s}>{seasonLabel(s)}</option>)}
         </select></label>
         <p className="small">Estimated airfare premium over a neutral destination. Rankings with few answers are provisional.</p>
-        {!summary.rankings.length&&<p>Your country rankings appear as you train.</p>}
-        {rankings.map((row:any)=><div className="mini-row" key={row.country}><span>{row.country} <small>{row.choices} {row.choices===1?"answer":"answers"}</small></span><b>{signed(premium(row))}</b></div>)}
+        {!rankings.length&&<p>Your rankings develop as you train.</p>}
+        {rankings.map((row:any)=><div className="mini-row" key={row.id??row.country}>
+          <span>{cityMode?row.destination:row.country} {cityMode&&!country&&<small>{row.country}</small>}
+            <small>{row.choices===0?"Starting preference":row.choices+" "+(row.choices===1?"answer":"answers")}</small></span>
+          <b>{signed(premium(row))}</b>
+        </div>)}
       </div>
       <div>
         <div className="panel"><h3>Time and convenience</h3>
-          <p className="small">Estimates start with general assumptions. A dash means you haven’t tried that comparison yet.</p>
+          <p className="small">The departure preference peaks at 11:00–11:30. Weekday flights after 19:00 get an evening boost and can save a day of leave.</p>
+          <div className="mini-row"><span>09:00 departure vs 11:15</span><b>{signed(-outboundPenaltyGbp({outbound_departure:"09:00"}))}</b></div>
+          <div className="mini-row"><span>08:00 departure vs 11:15</span><b>{signed(-outboundPenaltyGbp({outbound_departure:"08:00"}))}</b></div>
+          <p className="small">Leave and return preferences are learned from your answers.</p>
           {metrics.map(([label,n,f])=><div className="mini-row" key={f}><span>{label}</span><b>{answers.some(a=>a.choice!=="skip"&&a.question.factor===f)?value(n):"—"}</b></div>)}
         </div>
         <div className="panel follow"><h3>Would you book it?</h3>

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deck, DESTINATIONS, fit, weekendDecision } from "../lib/desire-model.mjs";
+import { calculateTime, deck, DESTINATIONS, fit, learnedProfile, outboundPenaltyGbp, weekendDecision } from "../lib/desire-model.mjs";
 import { rankTrips, snapshot } from "../lib/atlas.mjs";
 import { typicalHighC } from "../lib/typical-temperature.mjs";
 import { fareBand } from "../lib/travel-calendar.mjs";
@@ -69,7 +69,7 @@ test("generated deals respect weekend scope, route bands and ten-answer updates"
     answers.push({question,choice:question.b?(i%5===0?"neither":i%2?"a":"b"):i%3?"a":"b"});
   }
   assert.ok(distinctCountries.size>=15);
-  assert.ok(!counts.airport && counts.distance>=5 && counts.anchor+counts.audit>=10);
+  assert.ok(!counts.airport && !counts.early && counts.city===6 && counts.distance>=5 && counts.anchor+counts.audit>=10);
   console.log({countries:distinctCountries.size,questionTypes:counts});
 });
 
@@ -81,7 +81,7 @@ test("controlled comparisons measure the change shown, with no price-only duplic
     const {a,b,factor}=q;
     types.add(factor);
     for(const t of [a,b].filter(Boolean)){
-      assert.ok(t.outbound_departure>="08:00");
+      assert.ok(t.outbound_departure>="10:00");
       assert.ok(t.usable_days>=2.5);
       assert.ok(t.annual_leave_days<=3);
     }
@@ -90,6 +90,11 @@ test("controlled comparisons measure the change shown, with no price-only duplic
     if(b&&a.destination!==b.destination){
       assert.equal(a.departure_date,b.departure_date);
       assert.equal(a.return_date,b.return_date);
+      if(factor==="city"){
+        assert.equal(a.country,b.country);
+        assert.equal(a.annual_leave_days,b.annual_leave_days);
+        assert.equal(a.outbound_departure,b.outbound_departure);
+      }
     }else if(b){
       const [high,low]=a.return_airfare_gbp>b.return_airfare_gbp?[a,b]:[b,a];
       if(!["season","shoulder"].includes(factor))assert.ok(high.return_airfare_gbp-low.return_airfare_gbp>=10);
@@ -102,7 +107,6 @@ test("controlled comparisons measure the change shown, with no price-only duplic
           assert.equal(a.return_arrival,b.return_arrival);
           assert.ok(Math.abs(a.usable_days-b.usable_days)<=.1);
           break;
-        case "early":assert.ok(high.outbound_departure>low.outbound_departure);break;
         case "late":assert.ok(high.return_arrival<low.return_arrival);break;
         case "leave":assert.equal(low.annual_leave_days-high.annual_leave_days,1);break;
         case "length":
@@ -114,7 +118,7 @@ test("controlled comparisons measure the change shown, with no price-only duplic
     }
     history.push({question:q,choice:n%3?"a":"b"});
   }
-  for(const type of ["length","early","late","leave","season","shoulder"])assert.ok(types.has(type));
+  for(const type of ["length","city","late","leave","season","shoulder"])assert.ok(types.has(type));
 });
 
 test("legacy airport decisions are ignored, and skip and undo preserve training",()=>{
@@ -265,4 +269,38 @@ test("typical highs cover the destination catalogue and use the travel month",()
   }))}).results;
   assert.ok(results[0].typical_high_c<results[1].typical_high_c);
   assert.equal(results[0].score_out_of_10,results[1].score_out_of_10);
+});
+
+test("the fixed departure curve favours late morning and weekday after-work trips",()=>{
+  const penalty=(time,date=holiday.departure_date)=>outboundPenaltyGbp({outbound_departure:time,departure_date:date});
+  for(const time of ["11:00","11:15","11:30"])assert.equal(penalty(time),0);
+  assert.equal(penalty("09:00"),25);
+  assert.ok(penalty("08:00")>2*penalty("09:00"));
+  assert.ok(penalty("14:00")<penalty("16:00"));
+  assert.ok(penalty("20:00")<penalty("16:00"));
+  assert.ok(penalty("20:00","2027-05-15")>penalty("16:00","2027-05-15"));
+  const leave=out=>calculateTime("2027-05-13","2027-05-16","15:00","17:00",out,"20:00").leave;
+  assert.equal(leave("18:59")-leave("19:00"),1);
+  const score=(time,fare)=>weekendDecision({...holiday,outbound_departure:time,annual_leave_days:2,usable_days:3.5,return_airfare_gbp:fare},profile.weights);
+  assert.equal(score("09:00",35).model_utility,score("11:15",60).model_utility);
+  assert.equal(score("09:00",35).factors.find(f=>f.label==="Outbound departure").gbp,-25);
+  const legacy={...profile,weights:{...profile.weights,early:.26,dawn:.3,awkwardStart:.08}};
+  assert.equal(rankTrips({profile:legacy,holidays:[holiday]}).results[0].score_out_of_10,rankTrips({profile,holidays:[holiday]}).results[0].score_out_of_10);
+});
+
+test("a same-country preference updates city premiums independently",()=>{
+  const initial=learnedProfile([]).cityRankings;
+  const baseline=id=>initial.find(row=>row.id===id);
+  assert.ok(baseline("rome").preference_gbp>baseline("milan").preference_gbp);
+  assert.equal(baseline("ljubljana").choices,0);
+  const question=deck([]).cards.find(q=>q.factor==="city");
+  const rows=[{question,choice:"a"}];
+  const summary=learnedProfile(rows);
+  const city=id=>summary.cityRankings.find(r=>r.id===id);
+  assert.equal(city(question.a.destination_id).choices,1);
+  assert.equal(city(question.b.destination_id).choices,1);
+  assert.deepEqual(summary.coverage,{});
+  const a=city(question.a.destination_id),b=city(question.b.destination_id);
+  assert.ok(a.preference_gbp>b.preference_gbp);
+  assert.equal(a.country,b.country);
 });
