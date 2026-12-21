@@ -1,58 +1,81 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { deck, fit, learnedProfile, SHORT_DESTINATIONS, LONDON_AIRPORTS } from "@/lib/desire-model.mjs";
+import { Postcard } from "./Postcard";
+import {ChartNoAxesColumn,CalendarDays,Sun,BriefcaseBusiness,PlaneTakeoff,PlaneLanding,MapPin,Clock3,X,Undo2,SkipForward,Equal,ShieldCheck,CircleHelp,Layers,TicketsPlane,Bot} from "lucide-react";
+import { MONTHS,deck, fit, learnedProfile, SHORT_DESTINATIONS, LONDON_AIRPORTS } from "@/lib/desire-model.mjs";
 import { agentPrompt, MAX_TRIPS, rankTrips, SCORE_URL, snapshot } from "@/lib/atlas.mjs";
 
 const STORAGE = "weekend-atlas.browser.v1";
 const MODEL_LIMIT = 1000;
 const airportNames: Record<string,string> = {LGW:"Gatwick",LHR:"Heathrow",STN:"Stansted",LTN:"Luton",LCY:"London City",SEN:"Southend"};
-const price = (n:number) => new Intl.NumberFormat("en-GB",{style:"currency",currency:"GBP",maximumFractionDigits:0}).format(n);
+const pounds = new Intl.NumberFormat("en-GB",{style:"currency",currency:"GBP",maximumFractionDigits:0});
+const price = (n:number) => pounds.format(n);
 const signed = (n:number) => n===0?"£0":(n>0?"+":"−")+price(Math.abs(n));
-const date = (d:string) => new Intl.DateTimeFormat("en-GB",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(d+"T12:00:00Z"));
+const formatter=new Intl.DateTimeFormat("en-GB",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"});
+const date = (d:string) => formatter.format(new Date(d+"T12:00:00Z"));
 const outcome:Record<string,string> = {likely_yes:"Likely yes",likely_pass:"Likely pass",review:"Review",outside_scope:"Outside scope",invalid:"Invalid trip"};
 type Choice = "a"|"b"|"neither"|"tie"|"skip";
 type Tab = "train"|"score"|"preferences"|"agent";
 type Answer = {question:any,choice:Choice};
 type Saved = {answers:Answer[]};
-const tabs:[Tab,string][] = [["train","Train"],["score","Score trips"],["preferences","Your preferences"],["agent","For your AI"]];
-const questions:Record<string,string> = {
-  destination:"Which place would you pick?", rival:"Which destination edges it?",
-  distance:"Is the longer flight worth it?", airport:"Which London airport works better?",
-  early:"How early would you fly?", late:"How late would you land back?",
-  leave:"Would you pay to save annual leave?", length:"Is more time away worth it?",
-  season:"When would you rather go?", audit:"Would you take this trip?", anchor:"Would you book this trip?"
-};
-
+const tabs:[Tab,string][] = [["train","Train"],["score","Score trips"],["preferences","My profile"],["agent","For your AI"]];
+const navIcons={train:Layers,score:TicketsPlane,preferences:ChartNoAxesColumn,agent:Bot};
+const days=(n:number)=>n+" "+(n===1?"day":"days");
+function prompt(q:any){
+  if(!q)return ["Which trip would you take?","Preparing the next comparison…"];
+  if(!q.b)return ["Would you book this trip?", "Imagine these flights were available today. Would you take the deal?"];
+  const [hi,lo]=q.a.return_airfare_gbp>q.b.return_airfare_gbp?[q.a,q.b]:[q.b,q.a];
+  const gap=price(hi.return_airfare_gbp-lo.return_airfare_gbp);
+  const extra=hi.return_airfare_gbp!==lo.return_airfare_gbp;
+  const month=(t:any)=>MONTHS[t.month-1];
+  const base="Would you pay "+gap+" more ";
+  switch(q.factor){
+    case "early":return ["How early would you fly?",base+"to fly at "+hi.outbound_departure+" instead of "+lo.outbound_departure+"?"];
+    case "late":return ["When would you get back?",base+"to land at "+hi.return_arrival+" instead of "+lo.return_arrival+"?"];
+    case "leave":return ["Keep a day of leave?",base+"to fly after work and save "+days(lo.annual_leave_days-hi.annual_leave_days)+" of leave?"];
+    case "length":return ["Stay another night?", "One more night in "+hi.destination+" costs "+gap+" extra in flights and uses one extra day of leave."];
+    case "season":return ["When would you go?",base+"for "+hi.destination+" in "+month(hi)+" instead of "+month(lo)+"?"];
+    case "airport":return ["Which airport suits you?",base+"to fly from "+airportNames[hi.airport]+" instead of "+airportNames[lo.airport]+"?"];
+    default:return ["Which trip would you take?",extra?"Same dates from "+airportNames[lo.airport]+". Is "+hi.destination+" worth "+gap+" more?":"Same fare and dates. Which destination wins?"];
+  }
+}
 function localCost(level:string) {
   return <span className={"local "+level.toLowerCase()}>{level} local costs</span>;
 }
 function Brand() {
-  return <a className="brand" href="/" aria-label="Weekend Atlas home"><span className="brand-mark" aria-hidden="true">✈</span>Weekend Atlas</a>;
+  return <a className="brand" href="/" aria-label="Weekend Atlas home"><img width="40" height="40" src="/favicon.svg" alt=""/>Weekend Atlas</a>;
 }
-function TripCard({trip,side,onChoose,question}:{trip:any,side:"a"|"b",onChoose:()=>void,question:any}) {
-  const peer=question[side==="a"?"b":"a"];
-  const contrast=trip&&peer?trip.return_airfare_gbp-peer.return_airfare_gbp:null;
-  const same=peer?.destination===trip?.destination;
+function TripCard({trip,side,onChoose,onChoosePass,question}:{trip:any,side:"a"|"b",onChoose:()=>void,onChoosePass:()=>void,question:any}) {
+  const peer=question[side==="a"?"b":"a"],f=question.factor;
+  const title=f==="season"?MONTHS[trip.month-1]:f==="airport"?airportNames[trip.airport]:
+    f==="early"?trip.outbound_departure:f==="late"?trip.return_arrival:f==="leave"?days(trip.annual_leave_days)+" off":f==="length"?trip.nights+" nights":trip.destination;
+  const minutes=Math.round(trip.flight_duration_hours*60);
+  const duration=Math.floor(minutes/60)+"h"+(minutes%60?" "+minutes%60+"m":"");
+  const vary=(key:string)=>peer&&trip[key]!==peer[key]?"vary":"";
+  const long=trip.destination.length>12;
+  const label=!peer?"I’d book it":"Pick "+title;
   return <article className={"ticket "+side}>
-    {trip?<><div className="ticket-top"><span className="side">{side.toUpperCase()}</span>{localCost(trip.local_cost)}</div>
-    <p className="country">{trip.country}</p>
-    <h3>{trip.destination}</h3>
-    <p className="dates">{date(trip.departure_date)} – {date(trip.return_date)}</p>
-    <div className="fare"><div><strong>{price(trip.return_airfare_gbp)}</strong><span> return</span></div>{contrast!==null&&contrast>0&&<span className="premium">+{price(contrast)}</span>}</div>
-    <dl className="details-pairs">
-      <div><dt>Usable time</dt><dd>{trip.usable_days.toFixed(1)} days</dd></div>
-      <div><dt>Annual leave</dt><dd>{trip.annual_leave_days} {trip.annual_leave_days===1?"day":"days"}</dd></div>
-      <div><dt>London airport</dt><dd className={same&&peer.airport!==trip.airport?"emphasis":""}>{airportNames[trip.airport]||trip.airport}</dd></div>
-      <div><dt>Each way</dt><dd>{Math.floor(trip.flight_duration_hours)}h {Math.round(trip.flight_duration_hours%1*60)}m</dd></div>
-      <div><dt>Fly out</dt><dd className={same&&peer.outbound_departure!==trip.outbound_departure?"emphasis":""}>{trip.outbound_departure}</dd></div>
-      <div><dt>Land in London</dt><dd className={same&&peer.return_arrival!==trip.return_arrival?"emphasis":""}>{trip.return_arrival}</dd></div>
-    </dl>
-    </>:<div className="pass-card"><span className="side">B</span><p className="country">Keep your weekend</p><h3>Stay home</h3><p>Keep {price(peer.return_airfare_gbp)} and {peer.annual_leave_days} days of leave for another trip.</p></div>}
-    <button className={side==="a"?"solid":"outline"} onClick={onChoose}>{!question.b ? side==="a"?"I’d take it":"I’d pass" : "Choose "+side.toUpperCase()}</button>
+    <div className="picture"><Postcard trip={trip}/>{localCost(trip.local_cost)}</div>
+    <div className="ticket-body">
+      <div className="place"><div><h2 className={long?"long":""}>{trip.destination}</h2><p>{trip.country}</p></div>
+        <div className="fare"><strong>{price(trip.return_airfare_gbp)}</strong><span>return</span></div></div>
+      <div className={"date "+vary("departure_date")}><CalendarDays/>{date(trip.departure_date)} – {date(trip.return_date)}</div>
+      <div className="facts">
+        <div className={vary("annual_leave_days")}><BriefcaseBusiness/><span>{days(trip.annual_leave_days)} leave</span></div>
+        <div className={Math.abs((peer?.usable_days??trip.usable_days)-trip.usable_days)>.15?"vary":""}><Sun/><span>{trip.usable_days.toFixed(1)} usable days</span></div>
+        <div className={vary("airport")}><MapPin/><span>{airportNames[trip.airport]}</span></div>
+        <div className={f==="distance"?"vary":""}><Clock3/><span>{duration}<span className="each"> each way</span></span></div>
+        <div className={vary("outbound_departure")}><PlaneTakeoff/><span>Out <b>{trip.outbound_departure}</b></span></div>
+        <div className={vary("return_arrival")}><PlaneLanding/><span>Back <b>{trip.return_arrival}</b></span></div>
+      </div>
+    </div>
+    <div className="stub">
+      {!peer&&<button className="outline" onClick={()=>onChoosePass()}>I’d pass</button>}
+      <button className="solid pick" onClick={onChoose} aria-label={label}><span>{label}</span>{peer&&<kbd>{side.toUpperCase()}</kbd>}</button>
+    </div>
   </article>;
 }
-
 const blank = {destination:"",country:"",departure_date:"",return_date:"",airport:"",return_airfare_gbp:"",
   outbound_departure:"",outbound_arrival:"",return_departure:"",return_arrival:"",flight_duration_hours:"",
   annual_leave_days:"",usable_days:""};
@@ -93,17 +116,17 @@ function Scorer({profile}:{profile:any}) {
     setResult([]);setError("");
   }
   return <section className="work-area">
-    <div className="page-intro"><div><p className="eyebrow">REAL FLIGHT DEALS</p><h2>Would you take it?</h2><p>Compare itineraries using your browser’s trained model.</p></div><button className="outline" onClick={loadExample}>Load example</button></div>
+    <div className="page-intro"><div><p className="eyebrow">REAL FLIGHT DEALS</p><h1>Would you take it?</h1><p>Compare itineraries using your browser’s trained model.</p></div><button className="outline" onClick={loadExample}>Load example</button></div>
     <div className="split">
       <div className="panel">
         <div className="switch"><button className={mode==="single"?"active":""} onClick={()=>{setMode("single");setError("");setResult([])}}>One trip</button><button className={mode==="batch"?"active":""} onClick={()=>{setMode("batch");setError("");setResult([])}}>Rank a shortlist</button></div>
-        {mode==="single"?<div className="form-grid">{fields.map(([key,label,type,placeholder])=><label key={key}>{label}
+        {mode==="single"?<div className="form-grid" onChange={()=>setResult([])}>{fields.map(([key,label,type,placeholder])=><label key={key}>{label}
           <input type={type} list={key==="destination"?"destinations":undefined} min={type==="number"?0:undefined} step={type==="number"?"any":undefined}
            value={form[key]} placeholder={placeholder} onChange={event=>setForm({...form,[key]:event.target.value})}/>
         </label>)}<label>London airport<select value={form.airport} onChange={event=>setForm({...form,airport:event.target.value})}><option value="">Choose an airport</option>
           {LONDON_AIRPORTS.map(code=><option key={code} value={code}>{airportNames[code]} ({code})</option>)}
         </select></label><datalist id="destinations">{SHORT_DESTINATIONS.map(place=><option key={place.id} value={place.name}>{place.country}</option>)}</datalist></div>:
-          <label>JSON array of up to {MAX_TRIPS} itineraries<textarea rows={14} value={json} placeholder='[{"destination":"Lisbon","return_airfare_gbp":58}]' onChange={event=>setJson(event.target.value)}/></label>}
+          <label>JSON array of up to {MAX_TRIPS} itineraries<textarea rows={14} value={json} placeholder='[{"destination":"Lisbon","return_airfare_gbp":58}]' onChange={event=>{setResult([]);setJson(event.target.value)}}/></label>}
         <p className="small">Leave estimates use a Monday–Friday workweek. Override them for bank holidays or your work pattern.</p>
         <button className="solid" onClick={score}>{mode==="single"?"Score trip":"Rank trips"}</button>
         {error&&<p className="notice" role="alert">{error}</p>}
@@ -130,19 +153,40 @@ function Scorer({profile}:{profile:any}) {
   </section>;
 }
 
-function Preferences({summary}:{summary:any}) {
+function Preferences({summary,profile,answers}:{summary:any,profile:any,answers:Answer[]}) {
+  const w=profile.weights;
+  const value=(n:number)=>price(Math.round(n*100/w.fare));
+  const checks=answers.filter(r=>r.question.kind==="anchor"&&["a","b"].includes(r.choice));
+  const correct=checks.filter(r=>r.question.forecast===r.choice).length;
+  const metrics=[
+    ["Save a day of leave",w.leave,"leave"],
+    ["Fly at 09:00 instead of 08:00",w.early,"early"],
+    ["Land at 22:00 instead of 23:00",w.late,"late"]
+  ] as const;
   return <section className="work-area">
-    <div className="page-intro"><div><p className="eyebrow">LEARNED FROM YOUR PICKS</p><h2>Where you’d go</h2><p>Estimates show the extra return fare you might pay, holding dates and flight details fixed.</p></div></div>
+    <div className="page-intro"><div><p className="eyebrow">{summary.choices} choices · {summary.bookings} booking {summary.bookings===1?"decision":"decisions"}</p><h1>Your travel profile</h1><p>These estimates show what you might pay in extra airfare, all else equal. They’ll change as you decide.</p></div></div>
     <div className="split">
-      <div className="panel"><h3>Countries</h3>{!summary.rankings.length&&<p>Your country rankings appear as you train.</p>}
-      {summary.rankings.map((row:any)=><div className="mini-row" key={row.country}><span>{row.country} <small>{row.choices} picks</small></span><b>{signed(row.preference_gbp)}</b></div>)}</div>
-      <div className="panel"><h3>London airports</h3><p className="small">Relative airport value. A larger amount means you’re willing to pay more to fly from there.</p>
-      {summary.airports.map((row:any)=><div className="mini-row" key={row.code}><span>{airportNames[row.code]} <small>{row.choices} picks</small></span><b>{row.choices?signed(row.preference_gbp):"Unrated"}</b></div>)}
-      <h3 className="subhead">Booking decisions</h3><p>{summary.bookings} decisions to take a trip, stay home or reject both options. These help estimate where your yes starts.</p></div>
+      <div className="panel"><h3>Country rankings</h3>
+        <p className="small">Estimated premium over a neutral destination. A single answer is an early hint.</p>
+        {!summary.rankings.length&&<p>Your country rankings appear as you train.</p>}
+        {summary.rankings.map((row:any)=><div className="mini-row" key={row.country}><span>{row.country} <small>{row.choices} {row.choices===1?"answer":"answers"}</small></span><b>{signed(row.preference_gbp)}</b></div>)}
+      </div>
+      <div>
+        <div className="panel"><h3>Time and convenience</h3>
+          <p className="small">Estimates start with general assumptions. A dash means you haven’t tried that comparison yet.</p>
+          {metrics.map(([label,n,f])=><div className="mini-row" key={f}><span>{label}</span><b>{answers.some(a=>a.choice!=="skip"&&a.question.factor===f)?value(n):"—"}</b></div>)}
+          <h3 className="subhead">London airports</h3>
+          <p className="small">Higher amounts indicate more convenient airports for you, relative to an average one.</p>
+          {summary.airports.map((row:any)=><div className="mini-row" key={row.code}><span>{airportNames[row.code]}</span><b>{row.choices?signed(row.preference_gbp):"Unrated"}</b></div>)}
+        </div>
+        <div className="panel follow"><h3>Would you book it?</h3>
+          {checks.length?<p>The model predicted {correct} of your {checks.length} single-trip answers correctly before you chose.</p>:<p>Single-trip questions test whether the model can predict a yes or a no.</p>}
+          <p className="small">{checks.length<10?"Too few checks to judge accuracy yet. ":""}The scorer asks for review until you’ve made 15 choices, including 4 booking decisions and 2 answers about that country.</p>
+        </div>
+      </div>
     </div>
   </section>;
 }
-
 function Agent({profile,notify}:{profile:any,notify:(message:string)=>void}) {
   const [show,setShow]=useState(false);
   async function copy(content:string,message:string) {
@@ -156,7 +200,7 @@ function Agent({profile,notify}:{profile:any,notify:(message:string)=>void}) {
     window.setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   return <section className="work-area">
-    <div className="page-intro"><div><p className="eyebrow">SHARE YOUR PREFERENCES</p><h2>Give your AI a shortlist test</h2><p>Export what you’ve taught the model. Your agent can find flights, send the real details to Weekend Atlas and rank the results.</p></div></div>
+    <div className="page-intro"><div><p className="eyebrow">SHARE YOUR PREFERENCES</p><h1>Rank trips with your AI</h1><p>Export what you’ve taught the model. Your agent can find flights, send the real details to Weekend Atlas and rank the results.</p></div></div>
     <div className="split">
       <div className="panel"><h3>Copy a prompt for your AI</h3><p>It includes your current profile and the instructions to rank up to {MAX_TRIPS} trips per request. Export again after more training.</p>
         <div className="actions"><button className="solid" onClick={()=>copy(agentPrompt(profile),"Agent prompt copied")}>Copy agent prompt</button><button className="outline" onClick={download}>Download profile</button></div>
@@ -164,7 +208,7 @@ function Agent({profile,notify}:{profile:any,notify:(message:string)=>void}) {
       </div>
       <div className="panel"><h3>For an agent with HTTP access</h3><p>Send a JSON POST with <code>profile</code> and <code>holidays</code> to this scoring endpoint.</p>
         <a className="api-link" href="/api/score" target="_blank" rel="noreferrer">{SCORE_URL}</a>
-        <p className="small">If your agent cannot make a POST request, paste its trip JSON into <b>Score trips → Rank a shortlist</b>.</p>
+        <p className="small">If your agent cannot make a POST request, paste its trip JSON into <b>Rank a shortlist in Score trips</b>.</p>
       </div>
     </div>
     <details className="panel export-box" open={show} onToggle={event=>setShow(event.currentTarget.open)}><summary>View prompt and profile</summary><textarea aria-label="Agent prompt and profile" readOnly rows={9} value={agentPrompt(profile)}/></details>
@@ -197,7 +241,7 @@ export default function Page() {
   const model=useMemo(()=>fit(answers),[answers]);
   const profile=useMemo(()=>snapshot(answers,model),[answers,model]);
   const summary=useMemo(()=>learnedProfile(answers,model),[answers,model]);
-  const round=useMemo(()=>ready&&tab==="train"?deck(answers):null,[answers,ready,tab]);
+  const round=useMemo(()=>ready&&tab==="train"&&answers.length<MODEL_LIMIT?deck(answers):null,[answers,ready,tab]);
   const question=round?.cards[0];
   function update(next:Answer[]) {
     const data={answers:next};
@@ -208,43 +252,78 @@ export default function Page() {
   function choose(choice:Choice) {
     if(!question||answers.length>=MODEL_LIMIT)return;
     update([...answers,{question,choice}]);
-    if(choice!=="skip"&&(summary.choices+1)%10===0)setNotice("Next round tuned to your choices.");
+    if(choice!=="skip"&&(summary.choices+1)%10===0)setNotice("Round complete. Your next 10 questions are ready.");
   }
   function go(next:Tab) {setTab(next);setConfirmReset(false);}
+  const [title,subtitle]=answers.length>=MODEL_LIMIT?["Training complete","Your profile is ready to score real trips."]:prompt(question);
+  const help=useRef<HTMLDialogElement>(null);
+  const disabled=!question||answers.length>=MODEL_LIMIT;
+  const index=(round?.stats.index??0);
+  const chooseRef=useRef(choose);
+  useEffect(()=>{chooseRef.current=choose});
+  useEffect(()=>{
+    if(tab!=="train"||disabled)return;
+    function key(e:KeyboardEvent){
+      if(e.repeat||e.metaKey||e.altKey||e.ctrlKey||help.current?.open||confirmReset)return;
+      const k=e.key.toLowerCase();
+      const c=({arrowright:"a",arrowleft:"b",a:"a",b:"b",n:"neither",e:"tie",s:"skip"} as Record<string,Choice>)[k];
+      if(!c||(!question?.b&&(c==="neither"||c==="tie")))return;
+      e.preventDefault();chooseRef.current(c);
+    }
+    window.addEventListener("keydown",key);
+    return ()=>window.removeEventListener("keydown",key);
+  },[tab,disabled,question,confirmReset]);
   return <div className="site">
-    <header><div className="wrap masthead"><Brand/><span className="storage">{ready?(persistent?"Saved in this browser":"Session only"):"Loading profile"}</span></div></header>
+    <header><div className="wrap masthead"><Brand/>
+      <nav className="tabs" aria-label="Weekend Atlas">{tabs.map(([id,label])=>{
+        const Icon=navIcons[id];
+        return <button key={id} aria-current={tab===id?"page":undefined} onClick={()=>go(id)}><Icon size={18}/>{label}</button>;
+      })}</nav>
+      <div className="tools"><span className="storage"><ShieldCheck size={16}/>{ready?(persistent?"Saved locally":"Session only"):"Loading"}</span><button className="help" aria-label="How it works" onClick={()=>help.current?.showModal()}><CircleHelp size={22}/></button></div>
+    </div></header>
     <main className="wrap">
-      <div className="hero">
-        <div className="hero-copy"><p className="eyebrow">LONDON LONG WEEKENDS</p><h1>Find the trip<br/>you’d actually take.</h1>
-          <p>Pick between weekend escapes. Weekend Atlas learns where you’d go, how much you’d pay and which flights are worth the hassle.</p></div>
-        <aside className="hero-summary"><p className="eyebrow">THE TRIPS</p><strong>Weekend included.<br/> Three days of leave max.</strong><p>Budget return flights from London, with enough time on the ground.</p></aside>
-      </div>
-      <nav className="tabs" aria-label="Weekend Atlas">{tabs.map(([id,label])=><button key={id} aria-current={tab===id?"page":undefined} onClick={()=>go(id)}>{label}</button>)}</nav>
-      {tab==="train"&&<section className="work-area" aria-label="Training">
-        <div className="page-intro training-intro"><div><p className="eyebrow">ROUND {(round?.stats.batch??0)+1} · {summary.choices} CHOICES</p><h2>{question?questions[question.factor]||"Which trip would you take?":"Preparing your trips"}</h2>
-          <p>{question?.b?"Choose the trip you’d actually prefer. Pick Neither if you’d pass on both.":"Decide whether this deal would get you to book."}</p></div>
-          <div className="progress"><span>{(round?.stats.index??0)+1} / 10</span><progress value={(round?.stats.index??0)+1} max={10} aria-label="Progress in round"/></div>
-        </div>
-        {question&&answers.length<MODEL_LIMIT&&<div tabIndex={0} className="choice-zone" aria-label="Choose a trip with the buttons or the left and right arrow keys"
-          onKeyDown={event=>{if(event.target!==event.currentTarget)return;if(event.key==="ArrowRight"||event.key==="ArrowLeft"){event.preventDefault();choose(event.key==="ArrowRight"?"a":"b")}}}
-          onPointerDown={event=>{if(event.target instanceof Element&&event.target.closest("button"))return;start.current={x:event.clientX,y:event.clientY}}}
+      {tab==="train"&&<section className="training" aria-label="Training">
+        {answers.length<MODEL_LIMIT&&<div className="progress"><span>Round {(round?.stats.batch??0)+1}</span>
+          <div className="steps" aria-hidden="true">{Array.from({length:10},(_,i)=><i key={i} className={i===index?"current":i<index?"done":""}/>)}</div>
+          <span>{index+1} of 10</span></div>}
+        <div className="question" aria-live="polite"><h1>{title}</h1><p>{subtitle}</p></div>
+        {!disabled&&<div className="choice-zone"
+          onPointerDown={event=>{if(event.target instanceof Element&&event.target.closest("button"))return;start.current={x:event.clientX,y:event.clientY};event.currentTarget.setPointerCapture(event.pointerId)}}
           onPointerCancel={()=>{start.current=null}}
-          onPointerUp={event=>{const previous=start.current;start.current=null;if(!previous)return;const dx=event.clientX-previous.x,dy=event.clientY-previous.y;if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.5)choose(dx>0?"a":"b")}}>
-          <div className="tickets" key={question.id}><TripCard trip={question.b} side="b" question={question} onChoose={()=>choose("b")}/>
-            <TripCard trip={question.a} side="a" question={question} onChoose={()=>choose("a")}/></div>
+          onPointerUp={event=>{const prev=start.current;start.current=null;if(!prev)return;
+            const dx=event.clientX-prev.x,dy=event.clientY-prev.y;
+            if(Math.abs(dx)>56&&Math.abs(dx)>Math.abs(dy)*1.5)choose(dx>0?"a":"b");
+            else if(Math.max(Math.abs(dx),Math.abs(dy))<8&&question.b){
+              const card=document.elementFromPoint(prev.x,prev.y)?.closest(".ticket");
+              if(card)choose(card.classList.contains("a")?"a":"b");
+            }
+          }}>
+          <div className={"tickets"+(question.b?"":" solo")} key={question.id}>
+            {question.b&&<><TripCard trip={question.b} side="b" question={question} onChoose={()=>choose("b")} onChoosePass={()=>choose("b")}/><span className="versus" aria-hidden="true">vs</span></>}
+            <TripCard trip={question.a} side="a" question={question} onChoose={()=>choose("a")} onChoosePass={()=>choose("b")}/>
+          </div>
         </div>}
         {answers.length>=MODEL_LIMIT&&<p className="notice">You’ve reached {MODEL_LIMIT} responses. Your model is ready to score trips and export.</p>}
         <div className="controls">
-          {!!question?.b&&<><button className="outline" onClick={()=>choose("neither")}>Neither</button><button className="ghost" onClick={()=>choose("tie")}>Equal</button></>}
-          <button className="ghost" disabled={!question} onClick={()=>choose("skip")}>Skip</button>
-          <button className="ghost" disabled={!answers.length} onClick={()=>update(answers.slice(0,-1))}>Undo</button>
+          {!!question?.b&&!disabled&&<><button className="outline" onClick={()=>choose("neither")}><X/>Neither</button><button className="outline" onClick={()=>choose("tie")}><Equal/>Equal</button></>}
+          <button className="ghost" disabled={disabled} onClick={()=>choose("skip")}><SkipForward/>Skip</button>
+          <button className="ghost" disabled={!answers.length} onClick={()=>update(answers.slice(0,-1))}><Undo2/>Undo</button>
         </div>
-        <p className="small training-note">Fictional trips with plausible low London return fares per person. Swipe left for B or right for A. Every ten answers tune the next round.</p>
+        <p className="training-note"><span className="desktop-tip">Use the left and right keys or {question?.b?"tap a trip":"tap pass or book"}.</span><span className="mobile-tip">Swipe left or right{question?.b?" or tap a trip":" to pass or book"}.</span> Each round adapts to your choices.</p>
+        <p className="fine">Illustrative return flights from London · Per person · Up to 3 days of leave</p>
       </section>}
       {tab==="score"&&<Scorer profile={profile}/>}
-      {tab==="preferences"&&<Preferences summary={summary}/>}
+      {tab==="preferences"&&<Preferences summary={summary} profile={profile} answers={answers}/>}
       {tab==="agent"&&<Agent profile={profile} notify={setNotice}/>}
     </main>
+    <dialog ref={help} aria-labelledby="how"><button className="help close" onClick={()=>help.current?.close()} aria-label="Close"><X/></button>
+      <h2 id="how">How it works</h2>
+      <p>Choose the London weekend you’d prefer. Every ten answers, the next round tests where your preferences are still unclear. Try a few rounds before scoring real deals.</p>
+      <p><b>Neither</b> means you’d decline both offers. <b>Equal</b> means you have no preference. <b>Skip</b> leaves your model unchanged.</p>
+      <p>Swipe left for the left trip (B), right for the right trip (A). For a single offer, left means pass and right means book. You can also use the arrow keys.</p>
+      <p>These trips and illustrations are fictional. Fares cover return flights only. Local costs are a guide. Out and back are London departure and arrival times. Usable days estimate time from 9am to 9pm after transfers.</p>
+      <p>Your answers stay in this browser. Share a snapshot from <b>For your AI</b> to let an agent rank real deals. Clearing browser data removes your training.</p>
+    </dialog>
     <footer className="wrap footer"><span>Weekend Atlas · <a href="https://njmurray.com/#travel">Nic Murray</a></span>
       {confirmReset?<span>Clear the choices saved here? <button className="ghost" onClick={()=>{update([]);setConfirmReset(false);setNotice("Browser profile cleared.")}}>Clear choices</button> <button className="ghost" onClick={()=>setConfirmReset(false)}>Cancel</button></span>:
         <button className="ghost" disabled={!answers.length} onClick={()=>setConfirmReset(true)}>Reset profile</button>}

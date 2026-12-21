@@ -1,3 +1,5 @@
+import "@fontsource-variable/dm-sans";
+import "@fontsource-variable/fraunces";
 import type { Metadata } from "next";
 import "./globals.css";
 
