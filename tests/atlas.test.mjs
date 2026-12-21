@@ -67,7 +67,7 @@ test("generated deals respect weekend scope, route bands and ten-answer updates"
     answers.push({question,choice:question.b?(i%5===0?"neither":i%2?"a":"b"):i%3?"a":"b"});
   }
   assert.ok(distinctCountries.size>=15);
-  assert.ok(counts.airport>=5 && counts.distance>=5 && counts.anchor+counts.audit>=10);
+  assert.ok(!counts.airport && counts.distance>=5 && counts.anchor+counts.audit>=10);
   console.log({countries:distinctCountries.size,questionTypes:counts});
 });
 
@@ -83,15 +83,15 @@ test("controlled comparisons measure the change shown, with no price-only duplic
       assert.ok(t.usable_days>=2.5);
       assert.ok(t.annual_leave_days<=3);
     }
+    assert.notEqual(factor,"airport");
+    if(b)assert.equal(a.airport,b.airport);
     if(b&&a.destination!==b.destination){
-      assert.equal(a.airport,b.airport);
       assert.equal(a.departure_date,b.departure_date);
       assert.equal(a.return_date,b.return_date);
     }else if(b){
       const [high,low]=a.return_airfare_gbp>b.return_airfare_gbp?[a,b]:[b,a];
       assert.ok(high.return_airfare_gbp-low.return_airfare_gbp>=10);
       switch(factor){
-        case "airport":assert.notEqual(a.airport,b.airport);break;
         case "season":assert.ok(Math.abs(a.month-b.month)>=3);break;
         case "early":assert.ok(high.outbound_departure>low.outbound_departure);break;
         case "late":assert.ok(high.return_arrival<low.return_arrival);break;
@@ -105,14 +105,16 @@ test("controlled comparisons measure the change shown, with no price-only duplic
     }
     history.push({question:q,choice:n%3?"a":"b"});
   }
-  for(const type of ["length","early","late","leave","season","airport"])assert.ok(types.has(type));
+  for(const type of ["length","early","late","leave","season"])assert.ok(types.has(type));
 });
 
-test("one-airport decision cannot qualify a country, and skip and undo preserve training",()=>{
-  const q=deck([]).cards.find(q=>q.factor==="airport");
+test("legacy airport decisions are ignored, and skip and undo preserve training",()=>{
+  const a=deck([]).cards[0].a;
+  const q={kind:"holiday",factor:"airport",batchVersion:10,scale:4,a,b:{...a,airport:"STN",return_airfare_gbp:a.return_airfare_gbp-28}};
   const rows=[{question:q,choice:"a"}];
   const p=snapshot(rows);
-  assert.equal(p.choices,1);
+  assert.equal(p.choices,0);
+  assert.deepEqual(p,snapshot([]));
   assert.deepEqual(p.country_coverage,{});
   const next=deck(rows).cards[0];
   const skipped=[...rows,{question:next,choice:"skip"}];
@@ -129,10 +131,10 @@ test("single-trip rejection changes the booking boundary and midnight arrival ca
   assert.ok(fact("00:15").score_out_of_10<fact("21:45").score_out_of_10);
 });
 
-test("recovers a synthetic traveller’s favourite countries despite flight and airport trade-offs", async()=>{
+test("recovers a synthetic traveller’s favourite countries despite flight trade-offs", async()=>{
   const {PRACTICAL,features,utility,learnedProfile}=await import("../lib/desire-model.mjs");
   const truth={...PRACTICAL,"country:italy":1,"country:spain":1,"country:portugal":1,
-    "country:germany":-1,"airport:STN":-.5,"airport:LTN":-.6,"airport:LHR":.3,"airport:LGW":.35,fare:1.6};
+    "country:germany":-1,fare:1.6};
   const value=t=>t?utility(features(t),truth):-Infinity;
   const answers=[];
   for(let i=0;i<100;i++){
@@ -141,7 +143,30 @@ test("recovers a synthetic traveller’s favourite countries despite flight and 
     const choice=Math.max(a,b)<0?(question.b?"neither":"b"):a>b?"a":"b";
     answers.push({question,choice});
   }
-  const {rankings,airports}=learnedProfile(answers);
+  const {rankings}=learnedProfile(answers);
   assert.deepEqual(rankings.slice(0,3).map(r=>r.country).sort(),["Italy","Portugal","Spain"]);
-  assert.deepEqual(airports.slice(0,2).map(r=>r.code).sort(),["LGW","LHR"]);
+
+});
+
+test("Gatwick and Heathrow have the same fixed £28 advantage over all other London airports",()=>{
+  for(const fare of [25,180,220,300]){
+    for(const sensitivity of [.8,1.25,2.5]){
+      const weights={...profile.weights,fare:sensitivity,"airport:STN":5,"airport:LGW":-5};
+      const payload={...profile,weights};
+      const baseline=rankTrips({profile:payload,holidays:[{...holiday,return_airfare_gbp:fare+28}]}).results[0];
+      for(const code of ["STN","LTN","LCY","SEN"]){
+        const other=rankTrips({profile:payload,holidays:[{...holiday,airport:code,return_airfare_gbp:fare}]}).results[0];
+        assert.equal(other.score_out_of_10,baseline.score_out_of_10);
+        assert.equal(other.return_airfare_gbp,fare);
+        assert.equal(other.factors.find(f=>f.label==="London airport").gbp,-28);
+      }
+      const heathrow=rankTrips({profile:payload,holidays:[{...holiday,airport:"LHR",return_airfare_gbp:fare+28}]}).results[0];
+      assert.equal(heathrow.score_out_of_10,baseline.score_out_of_10);
+      assert.equal(heathrow.estimated_max_return_gbp,baseline.estimated_max_return_gbp);
+      const at=(airport,price)=>weekendDecision({...holiday,airport,return_airfare_gbp:price},weights);
+      assert.equal(at("STN",fare).model_utility,at("LGW",fare+28).model_utility);
+    }
+  }
+  const at=airport=>weekendDecision({...holiday,airport},profile.weights);
+  assert.equal(at("LGW").estimated_max_return_gbp-at("STN").estimated_max_return_gbp,28);
 });

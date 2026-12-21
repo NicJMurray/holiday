@@ -8,7 +8,7 @@ Guests keep their choices in this browser. Optional username and password accoun
 
 Use the Score trips tab for an actual itinerary or a shortlist. From For your AI, export a profile containing learned weights and coverage counts. POST it with up to 20 real itineraries to `/api/score`. The endpoint is stateless. GET on the same path returns the input example.
 
-The model learns country and city preferences, seasonal effects, London airports, flight times, leave and fare. Scoring checks for a weekend day, up to three leave days, two usable days or more, up to five nights, London airport and short-haul timing. London weekday leave uses a Monday–Friday schedule and can be overridden. Recommendations such as Likely yes depend on training coverage and complete itinerary details.
+The model learns country and city preferences, seasonal effects, flight times, leave and fare. Heathrow and Gatwick are fixed at a £28 advantage over the other London airports, implemented as an equivalent fare penalty. Airports remain itinerary facts and are held constant in comparisons. Old airport-only answers remain stored but are excluded from the fit. Scoring checks for a weekend day, up to three leave days, two usable days or more, up to five nights, London airport and short-haul timing. London weekday leave uses a Monday–Friday schedule and can be overridden. Recommendations such as Likely yes depend on training coverage and complete itinerary details.
 
 ## Development
 

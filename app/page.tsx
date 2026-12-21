@@ -37,7 +37,6 @@ function prompt(q:any){
     case "leave":return ["Keep a day of leave?",base+"to fly after work and save "+days(lo.annual_leave_days-hi.annual_leave_days)+" of leave?"];
     case "length":return ["Stay another night?", "One more night in "+hi.destination+" costs "+gap+" extra in flights and uses one extra day of leave."];
     case "season":return ["When would you go?",base+"for "+hi.destination+" in "+month(hi)+" instead of "+month(lo)+"?"];
-    case "airport":return ["Which airport suits you?",base+"to fly from "+airportNames[hi.airport]+" instead of "+airportNames[lo.airport]+"?"];
     default:return ["Which trip would you take?",extra?"Same dates from "+airportNames[lo.airport]+". Is "+hi.destination+" worth "+gap+" more?":"Same fare and dates. Which destination wins?"];
   }
 }
@@ -49,7 +48,7 @@ function Brand() {
 }
 function TripCard({trip,side,onChoose,onChoosePass,question}:{trip:any,side:"a"|"b",onChoose:()=>void,onChoosePass:()=>void,question:any}) {
   const peer=question[side==="a"?"b":"a"],f=question.factor;
-  const title=f==="season"?MONTHS[trip.month-1]:f==="airport"?airportNames[trip.airport]:
+  const title=f==="season"?MONTHS[trip.month-1]:
     f==="early"?trip.outbound_departure:f==="late"?trip.return_arrival:f==="leave"?days(trip.annual_leave_days)+" off":f==="length"?trip.nights+" nights":trip.destination;
   const minutes=Math.round(trip.flight_duration_hours*60);
   const duration=Math.floor(minutes/60)+"h"+(minutes%60?" "+minutes%60+"m":"");
@@ -176,9 +175,6 @@ function Preferences({summary,profile,answers}:{summary:any,profile:any,answers:
         <div className="panel"><h3>Time and convenience</h3>
           <p className="small">Estimates start with general assumptions. A dash means you haven’t tried that comparison yet.</p>
           {metrics.map(([label,n,f])=><div className="mini-row" key={f}><span>{label}</span><b>{answers.some(a=>a.choice!=="skip"&&a.question.factor===f)?value(n):"—"}</b></div>)}
-          <h3 className="subhead">London airports</h3>
-          <p className="small">Higher amounts indicate more convenient airports for you, relative to an average one.</p>
-          {summary.airports.map((row:any)=><div className="mini-row" key={row.code}><span>{airportNames[row.code]}</span><b>{row.choices?signed(row.preference_gbp):"Unrated"}</b></div>)}
         </div>
         <div className="panel follow"><h3>Would you book it?</h3>
           {checks.length?<p>The model predicted {correct} of your {checks.length} single-trip answers correctly before you chose.</p>:<p>Single-trip questions test whether the model can predict a yes or a no.</p>}
