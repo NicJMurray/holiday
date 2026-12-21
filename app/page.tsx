@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import {Account,useTraining} from "./Account";
 import { Postcard } from "./Postcard";
-import {ChartNoAxesColumn,CalendarDays,Sun,BriefcaseBusiness,PlaneTakeoff,PlaneLanding,MapPin,Clock3,X,Undo2,SkipForward,Equal,ShieldCheck,CircleHelp,Layers,TicketsPlane,Bot} from "lucide-react";
+import {ChartNoAxesColumn,CalendarDays,Sun,BriefcaseBusiness,PlaneTakeoff,PlaneLanding,MapPin,Clock3,X,Undo2,SkipForward,Equal,CircleHelp,Layers,TicketsPlane,Bot} from "lucide-react";
 import { MONTHS,deck, fit, learnedProfile, SHORT_DESTINATIONS, LONDON_AIRPORTS } from "@/lib/desire-model.mjs";
 import { agentPrompt, MAX_TRIPS, rankTrips, SCORE_URL, snapshot } from "@/lib/atlas.mjs";
 
-const STORAGE = "weekend-atlas.browser.v1";
+
 const MODEL_LIMIT = 1000;
 const airportNames: Record<string,string> = {LGW:"Gatwick",LHR:"Heathrow",STN:"Stansted",LTN:"Luton",LCY:"London City",SEN:"Southend"};
 const pounds = new Intl.NumberFormat("en-GB",{style:"currency",currency:"GBP",maximumFractionDigits:0});
@@ -18,7 +19,7 @@ const outcome:Record<string,string> = {likely_yes:"Likely yes",likely_pass:"Like
 type Choice = "a"|"b"|"neither"|"tie"|"skip";
 type Tab = "train"|"score"|"preferences"|"agent";
 type Answer = {question:any,choice:Choice};
-type Saved = {answers:Answer[]};
+
 const tabs:[Tab,string][] = [["train","Train"],["score","Score trips"],["preferences","My profile"],["agent","For your AI"]];
 const navIcons={train:Layers,score:TicketsPlane,preferences:ChartNoAxesColumn,agent:Bot};
 const days=(n:number)=>n+" "+(n===1?"day":"days");
@@ -216,39 +217,20 @@ function Agent({profile,notify}:{profile:any,notify:(message:string)=>void}) {
 }
 
 export default function Page() {
-  const [tab,setTab]=useState<Tab>("train"),[saved,setSaved]=useState<Saved>({answers:[]});
-  const [ready,setReady]=useState(false),[notice,setNotice]=useState(""),[persistent,setPersistent]=useState(true);
+  const [tab,setTab]=useState<Tab>("train");
+  const [notice,setNotice]=useState("");
+  const training=useTraining(setNotice);
+  const {ready,user,answers,update}=training;
   const [confirmReset,setConfirmReset]=useState(false);
   const start=useRef<{x:number,y:number}|null>(null);
-  useEffect(()=>{
-    function load(raw:string|null) {
-      try {
-        const data=raw?JSON.parse(raw):{answers:[]};
-        if (Array.isArray(data?.answers)&&data.answers.every((entry:any)=>entry?.question?.a?.destination&&
-            ["a","b","tie","neither","skip"].includes(entry.choice))) {
-          setSaved({answers:data.answers.slice(0,MODEL_LIMIT)});
-        }
-      } catch {setNotice("Saved browser data could not be read.");}
-    }
-    try {load(localStorage.getItem(STORAGE));} catch {setPersistent(false);}
-    setReady(true);
-    const sync=(event:StorageEvent)=>{if(event.key===STORAGE)load(event.newValue)};
-    window.addEventListener("storage",sync);
-    return ()=>window.removeEventListener("storage",sync);
-  },[]);
+  useEffect(()=>{setConfirmReset(false)},[user?.id]);
   useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(""),4200);return ()=>clearTimeout(id)},[notice]);
-  const {answers}=saved;
+
   const model=useMemo(()=>fit(answers),[answers]);
   const profile=useMemo(()=>snapshot(answers,model),[answers,model]);
   const summary=useMemo(()=>learnedProfile(answers,model),[answers,model]);
   const round=useMemo(()=>ready&&tab==="train"&&answers.length<MODEL_LIMIT?deck(answers):null,[answers,ready,tab]);
   const question=round?.cards[0];
-  function update(next:Answer[]) {
-    const data={answers:next};
-    try {localStorage.setItem(STORAGE,JSON.stringify(data));}
-    catch {setPersistent(false);setNotice("Browser storage is unavailable. Export your profile before leaving.");}
-    setSaved(data);
-  }
   function choose(choice:Choice) {
     if(!question||answers.length>=MODEL_LIMIT)return;
     update([...answers,{question,choice}]);
@@ -264,7 +246,7 @@ export default function Page() {
   useEffect(()=>{
     if(tab!=="train"||disabled)return;
     function key(e:KeyboardEvent){
-      if(e.repeat||e.metaKey||e.altKey||e.ctrlKey||help.current?.open||confirmReset)return;
+      if(e.repeat||e.metaKey||e.altKey||e.ctrlKey||document.querySelector("dialog[open]")||confirmReset)return;
       const k=e.key.toLowerCase();
       const c=({arrowright:"a",arrowleft:"b",a:"a",b:"b",n:"neither",e:"tie",s:"skip"} as Record<string,Choice>)[k];
       if(!c||(!question?.b&&(c==="neither"||c==="tie")))return;
@@ -279,7 +261,7 @@ export default function Page() {
         const Icon=navIcons[id];
         return <button key={id} aria-current={tab===id?"page":undefined} onClick={()=>go(id)}><Icon size={18}/>{label}</button>;
       })}</nav>
-      <div className="tools"><span className="storage"><ShieldCheck size={16}/>{ready?(persistent?"Saved locally":"Session only"):"Loading"}</span><button className="help" aria-label="How it works" onClick={()=>help.current?.showModal()}><CircleHelp size={22}/></button></div>
+      <div className="tools"><Account training={training}/><button className="help" aria-label="How it works" onClick={()=>help.current?.showModal()}><CircleHelp size={22}/></button></div>
     </div></header>
     <main className="wrap">
       {tab==="train"&&<section className="training" aria-label="Training">
@@ -312,7 +294,7 @@ export default function Page() {
         <p className="training-note"><span className="desktop-tip">Use the left and right keys or {question?.b?"tap a trip":"tap pass or book"}.</span><span className="mobile-tip">Swipe left or right{question?.b?" or tap a trip":" to pass or book"}.</span> Each round adapts to your choices.</p>
         <p className="fine">Illustrative return flights from London · Per person · Up to 3 days of leave</p>
       </section>}
-      {tab==="score"&&<Scorer profile={profile}/>}
+      {tab==="score"&&<Scorer key={user?.id||"guest"} profile={profile}/>}
       {tab==="preferences"&&<Preferences summary={summary} profile={profile} answers={answers}/>}
       {tab==="agent"&&<Agent profile={profile} notify={setNotice}/>}
     </main>
@@ -322,10 +304,10 @@ export default function Page() {
       <p><b>Neither</b> means you’d decline both offers. <b>Equal</b> means you have no preference. <b>Skip</b> leaves your model unchanged.</p>
       <p>Swipe left for the left trip (B), right for the right trip (A). For a single offer, left means pass and right means book. You can also use the arrow keys.</p>
       <p>These trips and illustrations are fictional. Fares cover return flights only. Local costs are a guide. Out and back are London departure and arrival times. Usable days estimate time from 9am to 9pm after transfers.</p>
-      <p>Your answers stay in this browser. Share a snapshot from <b>For your AI</b> to let an agent rank real deals. Clearing browser data removes your training.</p>
+      <p>Guest answers stay in this browser. Sign in to sync training across devices. Share a snapshot from <b>For your AI</b> to let an agent rank real deals. Clearing browser data removes guest training.</p>
     </dialog>
     <footer className="wrap footer"><span>Weekend Atlas · <a href="https://njmurray.com/#travel">Nic Murray</a></span>
-      {confirmReset?<span>Clear the choices saved here? <button className="ghost" onClick={()=>{update([]);setConfirmReset(false);setNotice("Browser profile cleared.")}}>Clear choices</button> <button className="ghost" onClick={()=>setConfirmReset(false)}>Cancel</button></span>:
+      {confirmReset?<span>{"Clear choices "+(user?"on all signed-in devices?":"in this browser?")} <button className="ghost" onClick={()=>{update([]);setConfirmReset(false);setNotice(user?"Cleared account choices.":"Browser profile cleared.")}}>Clear choices</button> <button className="ghost" onClick={()=>setConfirmReset(false)}>Cancel</button></span>:
         <button className="ghost" disabled={!answers.length} onClick={()=>setConfirmReset(true)}>Reset profile</button>}
     </footer>
     {notice&&<div className="toast" role="status">{notice}</div>}

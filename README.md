@@ -2,7 +2,7 @@
 
 [Weekend Atlas](https://holiday.njmurray.com) learns which long weekends from London a traveller would take. Choose between fictional itineraries and periodically decide whether a deal is worth booking. Every ten answers the next round is selected from the current preference model.
 
-Choices are saved in this browser. The public site has no account system or database. Return fares are illustrative training estimates from low-end route benchmarks. Local expenses are shown as broad bands.
+Guests keep their choices in this browser. Optional username and password accounts sync training across devices using D1. New accounts can move existing guest choices. Signing into an existing account keeps guest data separate unless explicitly imported. Return fares are illustrative training estimates from low-end route benchmarks. Local expenses are shown as broad bands.
 
 ## Scoring
 
