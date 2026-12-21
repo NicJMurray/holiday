@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {Account,useTraining} from "./Account";
 import { Postcard } from "./Postcard";
 import {ChartNoAxesColumn,CalendarDays,Sun,BriefcaseBusiness,PlaneTakeoff,PlaneLanding,MapPin,Clock3,X,Undo2,SkipForward,Equal,CircleHelp,Layers,TicketsPlane,Bot} from "lucide-react";
-import { SEASONS,deck, fit, learnedProfile, outboundPenaltyGbp, SHORT_DESTINATIONS, LONDON_AIRPORTS } from "@/lib/desire-model.mjs";
+import { SEASONS,deck, fit, learnedProfile, returnContext, weekendDecision, outboundPenaltyGbp, SHORT_DESTINATIONS, LONDON_AIRPORTS } from "@/lib/desire-model.mjs";
 import { typicalHighC } from "@/lib/typical-temperature.mjs";
 import { agentPrompt, MAX_TRIPS, rankTrips, SCORE_URL, snapshot } from "@/lib/atlas.mjs";
 
@@ -27,7 +27,7 @@ const days=(n:number)=>n+" "+(n===1?"day":"days");
 const seasonLabel=(season:string)=>season.charAt(0).toUpperCase()+season.slice(1);
 function Temperature({high}:{high:number|null}){
   if(high===null||!Number.isFinite(high))return null;
-  return <span className="trip-temperature" title="Historical average daily high for the departure month"> · {high}°C avg high</span>;
+  return <span className="trip-temperature" title="Approximate daily high for the departure month"> · {high}°C typical high</span>;
 }
 function prompt(q:any){
   if(!q)return ["Which trip would you take?","Preparing the next comparison…"];
@@ -40,9 +40,13 @@ function prompt(q:any){
     case "city":return [hi.country+" city choice",extra?
       base+"for "+hi.destination+" over "+lo.destination+"?":
       "Same dates and fare. Which city would you visit?"];
-    case "late":return ["When would you get back?",base+"to land at "+hi.return_arrival+" instead of "+lo.return_arrival+"?"];
+    case "late":return [returnContext(lo).beforeWork?"Work the next morning?":"A late night back?",base+"to land at "+hi.return_arrival+" instead of "+lo.return_arrival+"?"];
     case "leave":return ["Keep a day of leave?",base+"to fly after work and save "+days(lo.annual_leave_days-hi.annual_leave_days)+" of leave?"];
-    case "length":return ["Stay another night?", "One more night in "+hi.destination+" costs "+gap+" extra in flights and uses one extra day of leave."];
+    case "length":{
+      const longer=q.a.nights>q.b.nights?q.a:q.b;
+      const fare=!extra?"the same fare":gap+(longer===hi?" more":" less");
+      return ["Stay another night?", "One extra day in "+longer.destination+" for one more day of leave and "+fare+"."];
+    }
     case "season":
     case "shoulder":return ["When would you go?",extra?
       base+"for "+hi.destination+" in "+hi.season+" instead of "+lo.season+"?":
@@ -85,7 +89,7 @@ function TripCard({trip,side,onChoose,onChoosePass,question}:{trip:any,side:"a"|
         <div><MapPin/><span>{airportNames[trip.airport]}</span></div>
         <div className={f==="distance"?"vary":""}><Clock3/><span>{duration}<span className="each"> each way</span></span></div>
         <div className={vary("outbound_departure")}><PlaneTakeoff/><span>Out <b>{trip.outbound_departure}</b></span></div>
-        <div className={vary("return_arrival")}><PlaneLanding/><span>Back <b>{trip.return_arrival}</b></span></div>
+        <div className={returnContext(trip).after?"late-home":vary("return_arrival")}><PlaneLanding/><span>Back <b>{trip.return_arrival}</b></span></div>
       </div>
     </div>
     <div className="stub">
@@ -158,6 +162,7 @@ function Scorer({profile}:{profile:any}) {
           {trip.error?<p>{trip.error}</p>:<>
             <p>{seasonLabel(trip.season)}<Temperature high={trip.typical_high_c}/> · {price(trip.return_airfare_gbp)} return · {trip.annual_leave_days} leave days · {trip.usable_days.toFixed(1)} usable days</p>
             {localCost(trip.local_cost)}
+            {trip.return_arrival&&<p className="small">London landing <b>{trip.return_arrival}</b>{trip.late_before_work?" · Work the next morning":""}</p>}
             {trip.estimated_max_return_gbp!==null&&<p className="small">Estimated break-even fare <b>{price(trip.estimated_max_return_gbp)}</b></p>}
             {trip.flags?.length>0&&<ul>{trip.flags.map((x:string)=><li key={x}>{x}</li>)}</ul>}
             {trip.missing?.length>0&&<p className="small">Still needed · {trip.missing.join(", ")}</p>}
@@ -181,13 +186,14 @@ function Preferences({summary,profile,answers}:{summary:any,profile:any,answers:
   const rows=cityMode?summary.cityRankings.filter((row:any)=>!country||row.country===country):summary.rankings;
   const rankings=rows.slice().sort((a:any,b:any)=>premium(b)-premium(a));
   const w=profile.weights;
-  const value=(n:number)=>price(Math.round(n*100/w.fare));
+
   const checks=answers.filter(r=>r.question.kind==="anchor"&&["a","b"].includes(r.choice));
   const correct=checks.filter(r=>r.question.forecast===r.choice).length;
-  const metrics=[
-    ["Save a day of leave",w.leave,"leave"],
-    ["Land at 22:00 instead of 23:00",w.late,"late"]
-  ] as const;
+  const examples=["2027-05-13","2027-05-12","2027-05-11"].map(departure_date=>
+    weekendDecision({...sample,departure_date,return_date:"2027-05-17",outbound_departure:"19:15",outbound_arrival:"22:00",return_departure:"16:00",return_arrival:"18:45",annual_leave_days:null,usable_days:null,return_airfare_gbp:60,flight_duration_hours:2.75},w));
+  const lengthChecks=answers.filter(r=>r.question.factor==="length"&&["a","b","tie"].includes(r.choice));
+  const landing=(return_date:string)=>weekendDecision({destination:"Lisbon",return_date,return_arrival:"23:50"},w).factors
+    .filter(f=>["London landing","Work next morning"].includes(String(f.label))).reduce((sum,f)=>sum+Number(f.gbp),0);
   return <section className="work-area">
     <div className="page-intro"><div><p className="eyebrow">{summary.choices} choices · {summary.bookings} booking {summary.bookings===1?"decision":"decisions"}</p><h1>Your travel profile</h1><p>These estimates show what you might pay in extra airfare, all else equal. They’ll change as you decide.</p></div></div>
     <div className="split">
@@ -217,8 +223,14 @@ function Preferences({summary,profile,answers}:{summary:any,profile:any,answers:
           <p className="small">The departure preference peaks at 11:00–11:30. Weekday flights after 19:00 get an evening boost and can save a day of leave.</p>
           <div className="mini-row"><span>09:00 departure vs 11:15</span><b>{signed(-outboundPenaltyGbp({outbound_departure:"09:00"}))}</b></div>
           <div className="mini-row"><span>08:00 departure vs 11:15</span><b>{signed(-outboundPenaltyGbp({outbound_departure:"08:00"}))}</b></div>
-          <p className="small">Leave and return preferences are learned from your answers.</p>
-          {metrics.map(([label,n,f])=><div className="mini-row" key={f}><span>{label}</span><b>{answers.some(a=>a.choice!=="skip"&&a.question.factor===f)?value(n):"—"}</b></div>)}
+          <div className="mini-row"><span>Saturday 23:50 vs 22:00</span><b>{signed(landing("2027-05-15"))}</b></div>
+          <div className="mini-row"><span>Monday 23:50 vs 22:00</span><b>{signed(landing("2027-05-17"))}</b></div>
+          <p className="small">Late London landings cost more when you have work the next morning. We assume a Monday to Friday week.</p>
+        </div>
+        <div className="panel follow"><h3>How long would you stay?</h3>
+          <p className="small">A Lisbon example, flying out at 19:15 and back on Monday afternoon. Each figure compares the extra time away and leave used with leaving on Thursday.</p>
+          {examples.map((e,i)=><div key={i} className="mini-row"><span>{["Thu","Wed","Tue"][i]} to Mon · {e.annual_leave_days} days off</span><b>{i?signed(Math.round((e.model_utility-examples[0].model_utility)*100/w.fare)):"Baseline"}</b></div>)}
+          <p className="small">{lengthChecks.length} direct length comparisons. Estimates start with a shared baseline and adapt to your choices.</p>
         </div>
         <div className="panel follow"><h3>Would you book it?</h3>
           {checks.length?<p>The model predicted {correct} of your {checks.length} single-trip answers correctly before you chose.</p>:<p>Single-trip questions test whether the model can predict a yes or a no.</p>}
@@ -332,7 +344,7 @@ export default function Page() {
           <button className="ghost" disabled={!answers.length} onClick={()=>update(answers.slice(0,-1))}><Undo2/>Undo</button>
         </div>
         <p className="training-note"><span className="desktop-tip">Use the left and right keys or {question?.b?"tap a trip":"tap pass or book"}.</span><span className="mobile-tip">Swipe left or right{question?.b?" or tap a trip":" to pass or book"}.</span> Each round adapts to your choices.</p>
-        <p className="fine">Illustrative return flights from London · Per person · Up to 3 days of leave</p>
+        <p className="fine">Illustrative return flights from London · Per person · Up to 4 days of leave</p>
       </section>}
       {tab==="score"&&<Scorer key={user?.id||"guest"} profile={profile}/>}
       {tab==="preferences"&&<Preferences summary={summary} profile={profile} answers={answers}/>}

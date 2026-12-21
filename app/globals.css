@@ -219,3 +219,4 @@ select{appearance:none;padding-right:32px;background: white url("data:image/svg+
 .trip-temperature { color: #345c55; font-weight: 600; white-space: nowrap; }
 .season-filter { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: .9rem; }
 .season-filter select { padding: 5px 8px; }
+.facts .late-home,.facts .late-home svg{color:#a23919;font-weight:700}

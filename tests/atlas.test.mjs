@@ -20,7 +20,7 @@ test("scores a Wednesday–Sunday with three weekdays and a weekend", () => {
 });
 test("scope flags, missing facts and per-trip validation", () => {
   const result=rankTrips({profile,holidays:[
-    {...holiday,annual_leave_days:4},
+    {...holiday,annual_leave_days:5},
     {...holiday,departure_date:"2027-05-10",return_date:"2027-05-13",annual_leave_days:3},
     {...holiday,outbound_departure:"06:50"},
     {...holiday,return_airfare_gbp:undefined},
@@ -83,7 +83,7 @@ test("controlled comparisons measure the change shown, with no price-only duplic
     for(const t of [a,b].filter(Boolean)){
       assert.ok(t.outbound_departure>="10:00");
       assert.ok(t.usable_days>=2.5);
-      assert.ok(t.annual_leave_days<=3);
+      assert.ok(t.annual_leave_days<=4);
     }
     assert.notEqual(factor,"airport");
     if(b)assert.equal(a.airport,b.airport);
@@ -97,7 +97,7 @@ test("controlled comparisons measure the change shown, with no price-only duplic
       }
     }else if(b){
       const [high,low]=a.return_airfare_gbp>b.return_airfare_gbp?[a,b]:[b,a];
-      if(!["season","shoulder"].includes(factor))assert.ok(high.return_airfare_gbp-low.return_airfare_gbp>=10);
+      if(!["season","shoulder","length"].includes(factor))assert.ok(high.return_airfare_gbp-low.return_airfare_gbp>=10);
       switch(factor){
         case "season":
         case "shoulder":
@@ -109,10 +109,10 @@ test("controlled comparisons measure the change shown, with no price-only duplic
           break;
         case "late":assert.ok(high.return_arrival<low.return_arrival);break;
         case "leave":assert.equal(low.annual_leave_days-high.annual_leave_days,1);break;
-        case "length":
-          assert.equal(high.nights-low.nights,1);
-          assert.equal(high.annual_leave_days-low.annual_leave_days,1);
-          assert.ok(high.usable_days>low.usable_days);break;
+        case "length": {
+          const [long,short]=a.nights>b.nights?[a,b]:[b,a];
+          assert.equal(long.nights-short.nights,1);assert.equal(long.annual_leave_days-short.annual_leave_days,1);
+          assert.equal(long.return_date,short.return_date);assert.ok(long.usable_days>short.usable_days);break;}
         default:assert.fail("Unexplained price contrast");
       }
     }
@@ -303,4 +303,56 @@ test("a same-country preference updates city premiums independently",()=>{
   const a=city(question.a.destination_id),b=city(question.b.destination_id);
   assert.ok(a.preference_gbp>b.preference_gbp);
   assert.equal(a.country,b.country);
+});
+
+test("late landing curve steepens after 23:00 and handles the work morning after midnight",()=>{
+ const score=(time,date="2027-05-17")=>weekendDecision({...holiday,return_date:date,return_arrival:time,annual_leave_days:2,usable_days:3},profile.weights);
+ const at=t=>score(t).model_utility;
+ assert.ok(at("23:00")-at("23:50")>at("22:00")-at("23:00"));
+ assert.ok(score("23:50").model_utility<score("23:50","2027-05-15").model_utility);
+ assert.equal(score("00:10","2027-05-18").late_before_work,true);
+ assert.equal(score("00:10","2027-05-16").late_before_work,false);
+ assert.ok(score("00:10","2027-05-18").model_utility<at("23:50"));
+ assert.equal(score("01:10").eligible,false);
+});
+
+test("three and four leave days can win independently on separate profiles",()=>{
+ const pair=deck([]).cards.find(q=>q.factor==="length");
+ const [short,long]=pair.a.nights<pair.b.nights?[pair.a,pair.b]:[pair.b,pair.a];
+ assert.equal(short.annual_leave_days,3);
+ assert.equal(long.annual_leave_days,4);
+ assert.equal(long.nights,6);
+ assert.equal(short.return_airfare_gbp,long.return_airfare_gbp);
+ const holidays=["2027-05-12","2027-05-11"].map(departure_date=>({...holiday,departure_date,return_date:"2027-05-17",outbound_departure:"19:15",outbound_arrival:"22:00"}));
+ for(const preferred of [short,long]){
+   const rows=Array.from({length:6},()=>({question:pair,choice:pair.a===preferred?"a":"b"}));
+   const results=rankTrips({profile:snapshot(rows),holidays}).results;
+   assert.ok(results.every(r=>r.eligible));
+   assert.equal(results[0].annual_leave_days,preferred.annual_leave_days);
+   assert.ok(results[0].score_out_of_10>results[1].score_out_of_10);
+ }
+});
+
+test("farther routes rotate with five nights and London weekday leave calculated from dates",()=>{
+ const rows=[],seen=new Set(),routes=new Set();
+ for(let n=0;n<10;n++){
+   const cards=deck(rows).cards;
+   for(const q of cards){
+     for(const t of [q.a,q.b].filter(Boolean)){
+       seen.add(t.destination);
+       const {annual_leave_days,usable_days,...raw}=t;
+       const scored=weekendDecision(raw,profile.weights);
+       assert.equal(scored.annual_leave_days,annual_leave_days);
+       assert.equal(scored.usable_days,usable_days);
+       assert.ok(scored.eligible);
+       if(t.flight_duration_hours>=4.5)assert.ok(t.nights>=5);
+       if(q.factor==="distance"&&t.flight_duration_hours>=4){
+          assert.ok(t.nights>=5);routes.add(t.destination);
+       }
+     }
+     rows.push({question:q,choice:"a"});
+   }
+ }
+ assert.ok(routes.size>=9);
+ assert.ok(seen.size>=90);
 });
