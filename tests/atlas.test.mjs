@@ -91,9 +91,16 @@ test("controlled comparisons measure the change shown, with no price-only duplic
       assert.equal(a.return_date,b.return_date);
     }else if(b){
       const [high,low]=a.return_airfare_gbp>b.return_airfare_gbp?[a,b]:[b,a];
-      assert.ok(high.return_airfare_gbp-low.return_airfare_gbp>=10);
+      if(!["season","shoulder"].includes(factor))assert.ok(high.return_airfare_gbp-low.return_airfare_gbp>=10);
       switch(factor){
-        case "season":assert.ok(Math.abs(a.month-b.month)>=3);break;
+        case "season":
+        case "shoulder":
+          assert.notEqual(a.season,b.season);
+          assert.equal(a.annual_leave_days,b.annual_leave_days);
+          assert.equal(a.outbound_departure,b.outbound_departure);
+          assert.equal(a.return_arrival,b.return_arrival);
+          assert.ok(Math.abs(a.usable_days-b.usable_days)<=.1);
+          break;
         case "early":assert.ok(high.outbound_departure>low.outbound_departure);break;
         case "late":assert.ok(high.return_arrival<low.return_arrival);break;
         case "leave":assert.equal(low.annual_leave_days-high.annual_leave_days,1);break;
@@ -106,7 +113,7 @@ test("controlled comparisons measure the change shown, with no price-only duplic
     }
     history.push({question:q,choice:n%3?"a":"b"});
   }
-  for(const type of ["length","early","late","leave","season"])assert.ok(types.has(type));
+  for(const type of ["length","early","late","leave","season","shoulder"])assert.ok(types.has(type));
 });
 
 test("legacy airport decisions are ignored, and skip and undo preserve training",()=>{
@@ -204,4 +211,39 @@ test("same ten offers, different answers change the next questions and booking t
   const pairs=round=>round.cards.filter(q=>q.b).map(q=>[q.a.destination_id,q.b.destination_id]);
   assert.notDeepEqual(pairs(cautious),pairs(keen));
   assert.deepEqual(deck(rejects).cards,cautious.cards);
+});
+
+test("dates within one season have the same desirability when the itinerary matches",()=>{
+  const weekends=[["03-05","03-08"],["04-02","04-05"],["05-07","05-10"]];
+  const current=snapshot([{question:{...deck([]).cards.find(q=>q.factor==="season")},choice:"b"}]);
+  const older={...current,weights:{...profile.weights,"pattern:city:0":.4,"month:lisbon:1":1.9}};
+  for(const input of [current,older]){
+    const {results}=rankTrips({profile:input,holidays:weekends.map(([depart,back])=>({
+      ...holiday,departure_date:"2027-"+depart,return_date:"2027-"+back,
+      usable_days:3.5,annual_leave_days:2
+    }))});
+    assert.ok(results.every(row=>row.season==="spring"));
+    assert.equal(new Set(results.map(row=>row.score_out_of_10)).size,1);
+    assert.equal(new Set(results.map(row=>row.estimated_max_return_gbp)).size,1);
+  }
+});
+
+test("seasonal priors allow warm winter trips, shoulder seasons and equal northern peaks",()=>{
+  const value=(destination,month,weights=profile.weights)=>weekendDecision({
+    ...holiday,departure_date:undefined,return_date:undefined,destination,month,
+    annual_leave_days:2,usable_days:3.5,flight_duration_hours:3
+  },weights).model_utility;
+  for(const d of ["Madeira","Marrakech","Tenerife"]){
+    assert.ok(value(d,1)>value(d,7));
+    assert.ok(value(d,4)>value(d,7));
+    assert.ok(value(d,10)>value(d,7));
+  }
+  for(const d of ["Reykjavík","Copenhagen"])assert.equal(value(d,1),value(d,7));
+  assert.ok(value("Rome",7)>value("Rome",1));
+  const winter={...deck([]).cards.find(q=>q.factor==="season").a,
+    destination:"Copenhagen",destination_id:"copenhagen",country:"Denmark",month:1,season:"winter"};
+  const summer={...winter,month:7,season:"summer"};
+  const question={a:winter,b:summer,kind:"season",factor:"season",batchVersion:13,scale:4};
+  const fitted=fit(Array.from({length:3},()=>({question,choice:"a"}))).weights;
+  assert.ok(value("Copenhagen",1,fitted)>value("Copenhagen",7,fitted));
 });

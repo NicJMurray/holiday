@@ -170,7 +170,7 @@ select{appearance:none;padding-right:32px;background: white url("data:image/svg+
 }
 @media(max-width:530px){
  .tickets:not(.solo) .place{display:block}.tickets:not(.solo) .fare{display:flex;align-items:baseline;gap:5px;margin-top:4px}
- .tickets:not(.solo) .date svg{display:none}.tickets:not(.solo) .date{min-height:34px;text-wrap:balance;max-width:145px;margin:6px 0 9px}
+ .tickets:not(.solo) .date svg{display:none}.tickets:not(.solo) .date{min-height:34px;text-wrap:balance;margin:6px 0 9px}
  .tickets:not(.solo) .place h2{font-size:clamp(1.24rem,5.55vw,1.56rem)}.tickets:not(.solo) .place h2.long{font-size:1.06rem}
  .tickets:not(.solo) .ticket-body{display:grid;grid-template-rows:1fr auto auto}
  .tickets:not(.solo) .place>div:first-child{flex:1}.tickets:not(.solo) .place{display:flex;flex-direction:column;gap:0}
@@ -213,3 +213,7 @@ select{appearance:none;padding-right:32px;background: white url("data:image/svg+
 .account-dialog .notice{margin:12px 0 0;color:#6c3616}
 @media(max-width:920px){.account-trigger{padding:6px 10px;font-size:.84rem;gap:5px;min-height:35px}.account-trigger span{max-width:84px}}
 @media(max-width:380px){.account-dialog{padding:19px}.account-trigger span{max-width:66px}.account-trigger{padding:6px 9px}}
+
+.date .season-highlight { color: #08695e; }
+.season-filter { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: .9rem; }
+.season-filter select { padding: 5px 8px; }
