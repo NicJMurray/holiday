@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {Account,useTraining} from "./Account";
 import { Postcard } from "./Postcard";
-import {ChartNoAxesColumn,CalendarDays,Sun,BriefcaseBusiness,PlaneTakeoff,PlaneLanding,MapPin,Clock3,X,Undo2,SkipForward,Equal,CircleHelp,Layers,TicketsPlane,Bot} from "lucide-react";
+import {ChartNoAxesColumn,CalendarDays,Sun,BriefcaseBusiness,PlaneTakeoff,PlaneLanding,MapPin,Clock3,X,Undo2,SkipForward,Equal,CircleHelp,Layers,TicketsPlane,Bot,Compass} from "lucide-react";
 import { SEASONS,deck, fit, learnedProfile, returnContext, weekendDecision, outboundPenaltyGbp, SHORT_DESTINATIONS, LONDON_AIRPORTS } from "@/lib/desire-model.mjs";
 import { typicalHighC } from "@/lib/typical-temperature.mjs";
 import { agentPrompt, MAX_TRIPS, rankTrips, SCORE_URL, snapshot } from "@/lib/atlas.mjs";
@@ -18,11 +18,11 @@ const formatter=new Intl.DateTimeFormat("en-GB",{weekday:"short",day:"numeric",m
 const date = (d:string) => formatter.format(new Date(d+"T12:00:00Z"));
 const outcome:Record<string,string> = {likely_yes:"Likely yes",likely_pass:"Likely pass",review:"Review",outside_scope:"Outside scope",invalid:"Invalid trip"};
 type Choice = "a"|"b"|"neither"|"tie"|"skip";
-type Tab = "train"|"score"|"preferences"|"agent";
+type Tab = "train"|"trips"|"score"|"preferences"|"agent";
 type Answer = {question:any,choice:Choice};
 
-const tabs:[Tab,string][] = [["train","Train"],["score","Score trips"],["preferences","My profile"],["agent","For your AI"]];
-const navIcons={train:Layers,score:TicketsPlane,preferences:ChartNoAxesColumn,agent:Bot};
+const tabs:[Tab,string][] = [["train","Train"],["trips","Trips"],["score","Score trips"],["preferences","My profile"],["agent","For your AI"]];
+const navIcons={train:Layers,trips:Compass,score:TicketsPlane,preferences:ChartNoAxesColumn,agent:Bot};
 const days=(n:number)=>n+" "+(n===1?"day":"days");
 const seasonLabel=(season:string)=>season.charAt(0).toUpperCase()+season.slice(1);
 function Temperature({high}:{high:number|null}){
@@ -107,6 +107,36 @@ const sample = {destination:"Lisbon",country:"Portugal",departure_date:"2027-05-
 const numberKeys=new Set(["return_airfare_gbp","flight_duration_hours","annual_leave_days","usable_days"]);
 function cleanForm(values:Record<string,string>) {
   return Object.fromEntries(Object.entries(values).filter(([,v])=>v!=="").map(([k,v])=>[k,numberKeys.has(k)?Number(v):v]));
+}
+
+const fareCities:Record<string,string>={DUB:"Dublin",AMS:"Amsterdam",BCN:"Barcelona",LIS:"Lisbon",OPO:"Porto",PRG:"Prague",VIE:"Vienna",BUD:"Budapest",FCO:"Rome",CIA:"Rome",CPH:"Copenhagen",VNO:"Vilnius",LJU:"Ljubljana",KEF:"Reykjavik",CDG:"Paris",ORY:"Paris",GVA:"Geneva",BER:"Berlin",MAD:"Madrid",AGP:"Malaga",FAO:"Faro",MXP:"Milan",LIN:"Milan",VCE:"Venice",ATH:"Athens",MLA:"Malta",TFS:"Tenerife",ROV:"Rovaniemi",IVL:"Ivalo",EDI:"Edinburgh",BRU:"Brussels",KRK:"Krakow",OSL:"Oslo",ARN:"Stockholm",HEL:"Helsinki",NCE:"Nice",PMI:"Mallorca",NAP:"Naples",ZRH:"Zurich",MUC:"Munich",WAW:"Warsaw",RIX:"Riga",TLL:"Tallinn"};
+function csvRows(text:string):Record<string,string>[] {
+  const rows:string[][]=[]; let row:string[]=[],field="",quoted=false;
+  for(let i=0;i<text.length;i++){const c=text[i];if(quoted){if(c==='"'&&text[i+1]==='"'){field+='"';i++}else if(c==='"')quoted=false;else field+=c}
+    else if(c==='"')quoted=true;else if(c===','){row.push(field);field=""}else if(c==='\n'){row.push(field.replace(/\r$/, ""));rows.push(row);row=[];field=""}else field+=c;}
+  if(quoted)throw new Error("The CSV contains an unfinished quoted field.");
+  if(field||row.length){row.push(field.replace(/\r$/, ""));rows.push(row)}
+  const header=rows.shift()?.map(x=>x.replace(/^\uFEFF/,""))||[];
+  if(!["origin","destination","departure_at","return_at","round_trip_gbp"].every(k=>header.includes(k)))throw new Error("Choose a fares.csv export from the fare collector.");
+  return rows.filter(r=>r.length>1).map(r=>Object.fromEntries(header.map((h,i)=>[h,r[i]||""])));
+}
+function safeBookingUrl(value:string){try{const u=new URL(value);return u.protocol==="https:"?u.href:null}catch{return null}}
+function Trips({profile}:{profile:any}){
+  const [fares,setFares]=useState<Record<string,string>[]>([]),[error,setError]=useState(""),[fileName,setFileName]=useState("");
+  const ranked=useMemo(()=>{
+    const results:any[]=[];
+    for(let offset=0;offset<fares.length;offset+=MAX_TRIPS){
+      const batch=fares.slice(offset,offset+MAX_TRIPS);
+      const holidays=batch.map(f=>({destination:fareCities[f.destination]||f.destination,departure_date:f.departure_at.slice(0,10),return_date:f.return_at.slice(0,10),airport:f.origin,return_airfare_gbp:Number(f.round_trip_gbp),...(Number(f.outbound_minutes)>0?{flight_duration_hours:Number(f.outbound_minutes)/60}:{})}));
+      for(const result of rankTrips({profile,holidays}).results)results.push({...result,fare:batch[result.index],index:offset+result.index});
+    }
+    return results.sort((a,b)=>Number(!!fareCities[b.fare.destination]&&b.eligible)-Number(!!fareCities[a.fare.destination]&&a.eligible)||(b.score_out_of_10||0)-(a.score_out_of_10||0));
+  },[fares,profile]);
+  async function load(file:File|undefined){if(!file)return;try{const parsed=csvRows(await file.text());setFares(parsed.filter(f=>f.destination&&f.origin&&/^\d{4}-\d{2}-\d{2}/.test(f.departure_at)&&/^\d{4}-\d{2}-\d{2}/.test(f.return_at)&&Number(f.round_trip_gbp)>0));setFileName(file.name);setError("")}catch(e){setError(e instanceof Error?e.message:"Could not read the file.");setFares([])}}
+  return <section className="work-area trips-page"><div className="page-intro"><div><p className="eyebrow">YOUR NEXT GETAWAY</p><h1>Trips for you</h1><p>Explore collected return fares, ranked against your travel profile.</p></div><label className="outline import-fares">{fares.length?"Update fares":"Choose fares CSV"}<input type="file" accept=".csv,text/csv" onChange={e=>load(e.target.files?.[0])}/></label></div>
+    {error&&<p className="notice" role="alert">{error}</p>}
+    {!fares.length?<div className="panel trips-empty"><h3>Your trips will appear here</h3><p>Choose the fare collector’s fares.csv file to see its latest export. Scores use your current profile.</p><p className="small">The fare collector runs separately; choose a fresh export to update this list.</p></div>:<><p className="notice">Scores are provisional: the source does not confirm all flight times or the London return date. The displayed return date is the date the return flight departs. Check the itinerary and price before booking. Cached fares may be out of date.</p><p className="trips-count">{ranked.length} trips · {fileName} · Highest scores first</p><div className="trip-list">{ranked.map(t=>{const f=t.fare,url=safeBookingUrl(f.booking_link);return <article className="panel trip-result" key={t.index}><div className="trip-result-top"><div><p className="eyebrow">{f.origin} → {f.destination}</p><h2>{fareCities[f.destination]||f.destination}</h2><p>{date(f.departure_at.slice(0,10))} – {date(f.return_at.slice(0,10))} · {f.nights||"?"} nights</p></div><div className="trip-score">{!fareCities[f.destination]?<span>Destination not mapped</span>:t.eligible?<><strong>{t.score_out_of_10.toFixed(1)}</strong><span> / 10</span><small>Provisional</small></>:<span>Outside scope</span>}</div></div><div className="trip-result-bottom"><div><b>{price(Number(f.round_trip_gbp))}</b> <span>return per person</span><p className="small">{f.airline||"Airline not supplied"}{f.last_observed?" · Collected "+f.last_observed.slice(0,10):""}</p></div>{url?<a className="solid ticket-link" href={url} target="_blank" rel="noopener noreferrer">View tickets ↗</a>:<span className="small">Ticket link unavailable</span>}</div></article>})}</div></>}
+  </section>
 }
 
 function Scorer({profile}:{profile:any}) {
@@ -346,6 +376,7 @@ export default function Page() {
         <p className="training-note"><span className="desktop-tip">Use the left and right keys or {question?.b?"tap a trip":"tap pass or book"}.</span><span className="mobile-tip">Swipe left or right{question?.b?" or tap a trip":" to pass or book"}.</span> Each round adapts to your choices.</p>
         <p className="fine">Illustrative return flights from London · Per person · Up to 4 days of leave</p>
       </section>}
+      {tab==="trips"&&<Trips profile={profile}/>}
       {tab==="score"&&<Scorer key={user?.id||"guest"} profile={profile}/>}
       {tab==="preferences"&&<Preferences summary={summary} profile={profile} answers={answers}/>}
       {tab==="agent"&&<Agent profile={profile} notify={setNotice}/>}
@@ -365,3 +396,4 @@ export default function Page() {
     {notice&&<div className="toast" role="status">{notice}</div>}
   </div>;
 }
+
